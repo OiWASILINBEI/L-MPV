@@ -805,7 +805,7 @@ const renderLink = (url: string, label: string | React.ReactNode, key: string, h
       wordBreak: "break-all",
     }}
     className="hover-bright"
-    title={getEffectiveLocale() === "ru" ? `Перейти: ${url}` : `Open: ${url}`}
+    title={getEffectiveLocale() === "ru" ? `Перейти: ${url}` : getEffectiveLocale() === "zh" ? `打开: ${url}` : `Open: ${url}`}
     >
     <span>{label}</span>
     {hasIcon && <ExternalLink size={11} style={{ opacity: 0.8 }} />}

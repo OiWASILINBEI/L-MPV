@@ -377,7 +377,7 @@ function applyUiSettingsSnapshot(ui: UiSettings): boolean {
     saveCustomHotkeys(ui.custom_hotkeys);
     restored = true;
   }
-  if (ui.language === "ru" || ui.language === "en") {
+  if (ui.language === "ru" || ui.language === "en" || ui.language === "zh") {
     saveLocale(ui.language as Locale);
     restored = true;
   }

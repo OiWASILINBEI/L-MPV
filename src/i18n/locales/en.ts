@@ -171,6 +171,7 @@ export const en: TranslationDict = {
         "Choose the display language for all player controls and settings.",
       languageRu: "Русский",
       languageEn: "English",
+      languageZh: "中文",
       // Context menu
       contextMenuSection: "Context Menu (RMB)",
       // Video & Audio Settings

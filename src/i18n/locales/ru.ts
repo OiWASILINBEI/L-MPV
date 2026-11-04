@@ -174,6 +174,7 @@ export const ru: TranslationDict = {
         "Выберите язык отображения элементов управления и настроек плеера.",
       languageRu: "Русский",
       languageEn: "English",
+      languageZh: "中文",
       // Контекстное меню
       contextMenuSection: "Контекстное меню",
       // Настройки видео и аудио

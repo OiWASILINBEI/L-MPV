@@ -20,7 +20,7 @@ export const SubtitleMetaBadges = memo(function SubtitleMetaBadges({
 }: SubtitleMetaBadgesProps) {
   const { dict, locale: appLocale } = useTranslation();
   const duration = Math.max(line.end - line.start, 0);
-  const activeLocale = locale || (appLocale === "ru" ? "ru-RU" : "en-US");
+  const activeLocale = locale || (appLocale === "ru" ? "ru-RU" : appLocale === "zh" ? "zh-CN" : "en-US");
   const speechMetrics =
     duration > 0 ? computeSpeechMetrics(line.text, duration, activeLocale) : null;
 
