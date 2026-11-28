@@ -131,6 +131,25 @@ jobs:
           releaseDraft: false
           prerelease: false
 
+      - name: 给安装包补上 -buildN 后缀
+        if: contains(steps.meta.outputs.tag, '-build')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          if ($tag -notmatch '^v(.+)-(build\d+)$') { exit 0 }
+          $ver = $Matches[1]
+          $build = $Matches[2]
+          $orig = "L-MPV_${ver}_x64-setup.exe"
+          $new = "L-MPV_${ver}-${build}_x64-setup.exe"
+          $tmp = Join-Path $env:RUNNER_TEMP $orig
+          gh release download $tag --pattern $orig --dir $env:RUNNER_TEMP --clobber
+          if (-not (Test-Path $tmp)) { throw "未找到安装包 $orig" }
+          gh release upload $tag "$tmp#$new" --clobber
+          gh release delete-asset $tag $orig --yes
+          Write-Host "安装包已重命名为 $new"
+
       - name: 发布便携版压缩包和选定组件
         shell: pwsh
         run: |
