@@ -143,10 +143,14 @@ jobs:
           $build = $Matches[2]
           $orig = "L-MPV_${ver}_x64-setup.exe"
           $new = "L-MPV_${ver}-${build}_x64-setup.exe"
-          $tmp = Join-Path $env:RUNNER_TEMP $orig
-          gh release download $tag --pattern $orig --dir $env:RUNNER_TEMP --clobber
-          if (-not (Test-Path $tmp)) { throw "未找到安装包 $orig" }
-          gh release upload $tag "$tmp#$new" --clobber
+          $dir = Join-Path $env:RUNNER_TEMP "installer"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download $tag --pattern $orig --dir $dir --clobber
+          $src = Join-Path $dir $orig
+          if (-not (Test-Path $src)) { throw "未找到安装包 $orig" }
+          $dst = Join-Path $dir $new
+          Copy-Item $src $dst -Force
+          gh release upload $tag $dst --clobber
           gh release delete-asset $tag $orig --yes
           Write-Host "安装包已重命名为 $new"
 
