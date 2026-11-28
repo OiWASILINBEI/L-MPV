@@ -37,6 +37,8 @@ let cachedRenderingStats: RenderingAndSystemStats | null = null;
 export interface MediaInfoOverlayProps {
   /** Обработчик закрытия окна. */
   onClose: () => void;
+  /** Заголовок медиа (для сетевых потоков без локального пути). */
+  mediaTitle?: string;
 }
 
 /**
@@ -49,7 +51,7 @@ export interface MediaInfoOverlayProps {
  * В стиле «Капсула» каждая логическая секция разделяется на самостоятельные парящие карточки-островки.
  * В остальных стилях («Модерн» и «Классический») отображается в виде единого монолитного окна.
  */
-export const MediaInfoOverlay: React.FC<MediaInfoOverlayProps> = ({ onClose }) => {
+export const MediaInfoOverlay: React.FC<MediaInfoOverlayProps> = ({ onClose, mediaTitle }) => {
   const { dict } = useTranslation();
   const { isPresent, handleClose } = useSurfaceDismiss({ onClose });
   const {
@@ -263,6 +265,7 @@ export const MediaInfoOverlay: React.FC<MediaInfoOverlayProps> = ({ onClose }) =
             <MediaInfoGeneralSection
               mediaInfo={mediaInfo}
               currentPosition={currentPos}
+              title={mediaTitle}
             />
 
             <MediaInfoVideoSection

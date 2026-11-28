@@ -1561,6 +1561,7 @@ function App() {
           <Suspense key="media-info" fallback={null}>
             <MediaInfoModalView
               onClose={() => setShowMediaInfo(false)}
+              mediaTitle={mediaTitle}
             />
           </Suspense>
         )}

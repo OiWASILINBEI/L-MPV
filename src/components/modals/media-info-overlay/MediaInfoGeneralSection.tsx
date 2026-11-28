@@ -13,6 +13,8 @@ export interface MediaInfoGeneralSectionProps {
   mediaInfo: MediaInfo | null;
   /** Текущая позиция воспроизведения в секундах. */
   currentPosition: number;
+  /** Заголовок медиа (для сетевых потоков без локального пути). */
+  title?: string;
 }
 
 /**
@@ -22,9 +24,14 @@ export interface MediaInfoGeneralSectionProps {
 export const MediaInfoGeneralSection: React.FC<MediaInfoGeneralSectionProps> = ({
   mediaInfo,
   currentPosition,
+  title,
 }) => {
   const { dict } = useTranslation();
-  const filename = mediaInfo?.path ? cleanMediaName(mediaInfo.path) || "—" : "—";
+  const rawPath = mediaInfo?.path?.trim() || "";
+  // 网络流没有本地路径（mpv 返回 "?" 或 URL），此时用媒体标题当文件名
+  const isNetwork = !rawPath || rawPath === "?" || /^https?:\/\//i.test(rawPath);
+  const fromPath = isNetwork ? "" : cleanMediaName(rawPath);
+  const filename = fromPath || title?.trim() || "—";
 
   return (
     <div className="media-info__section">
