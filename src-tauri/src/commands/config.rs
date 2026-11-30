@@ -258,7 +258,8 @@ pub fn get_video_audio_settings() -> Result<serde_json::Value, String> {
             s.audio_normalize.as_deref().unwrap_or("no")
         )
         .as_str(),
-        "demuxer_cache_mb": s.demuxer_cache_mb.unwrap_or_else(|| "64".to_string()),
+        "demuxer_cache_mb": s.demuxer_cache_mb.unwrap_or_else(|| "500".to_string()),
+        "demuxer_cache_secs": s.demuxer_cache_secs.unwrap_or_else(|| "60".to_string()),
     }))
 }
 
@@ -434,6 +435,25 @@ pub fn set_demuxer_cache_setting(
     state.mpv.set_demuxer_cache_mb(megabytes as u32)?;
     AppSettings::update_portable(|settings| {
         settings.demuxer_cache_mb = Some(megabytes.to_string());
+    })
+    .map(|_| ())
+}
+
+/// Установить длительность буфера демаксера в секундах (5–600).
+///
+/// Управляет `cache-secs` и `demuxer-readahead-secs`; значение сохраняется
+/// в config/settings.json и применяется при следующем запуске.
+#[tauri::command]
+pub fn set_demuxer_cache_secs_setting(
+    state: State<'_, PlayerState>,
+    seconds: i64,
+) -> Result<(), String> {
+    if !(5..=600).contains(&seconds) {
+        return Err(format!("Недопустимая длительность буфера: {seconds} с"));
+    }
+    state.mpv.set_demuxer_cache_secs(seconds as u32)?;
+    AppSettings::update_portable(|settings| {
+        settings.demuxer_cache_secs = Some(seconds.to_string());
     })
     .map(|_| ())
 }

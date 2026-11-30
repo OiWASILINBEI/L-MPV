@@ -316,7 +316,10 @@ export const en: TranslationDict = {
       resetHdrRecovery: "Turn HDR contrast recovery off",
       resetDither: "Reset dithering to Auto",
       resetDebandPreset: "Reset banding strength to Balanced",
-      resetDemuxerCache: "Reset the buffer to 64 MB",
+      resetDemuxerCache: "Reset the buffer to 500 MB",
+      bufferSecondsTitle: "Buffer duration",
+      resetBufferSeconds: "Reset the buffer duration to 60 s",
+      bufferSecondsUnit: "s",
       // Block 12: Segment tooltips
       DEINTERLACE_TIPS: {
         no: "Deinterlacing off: combing on SD footage stays visible.",

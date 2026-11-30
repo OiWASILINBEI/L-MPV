@@ -37,6 +37,7 @@ const AUDIO_NORMALIZE_KEY_MAP = {
 const DEBAND_PRESET_OPTIONS = ["light", "balanced", "strong"] as const;
 
 const DEMUXER_CACHE_OPTIONS = [50, 150, 500, 1024] as const;
+const DEMUXER_CACHE_SECS_OPTIONS = [10, 20, 30, 60] as const;
 
 interface GeneralSettingsTabProps {
   multiInstance: boolean;
@@ -113,7 +114,8 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
   const [deinterlaceMode, setDeinterlaceMode] = useState("auto");
   const [hwdecMode, setHwdecMode] = useState("auto-safe");
   const [audioNormalize, setAudioNormalize] = useState("no");
-  const [demuxerCacheMb, setDemuxerCacheMb] = useState(64);
+  const [demuxerCacheMb, setDemuxerCacheMb] = useState(500);
+  const [demuxerCacheSecs, setDemuxerCacheSecs] = useState(60);
   const [timelinePreviewEnabled, setTimelinePreviewEnabledState] = useState(isTimelinePreviewEnabled);
 
   useEffect(() => {
@@ -139,6 +141,7 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
       hwdec_mode: string;
       audio_normalize: string;
       demuxer_cache_mb: string;
+      demuxer_cache_secs: string;
     }>("get_video_audio_settings")
       .then((s) => {
         setAudioLimiter(s.audio_limiter_enabled);
@@ -150,7 +153,9 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
         setAudioNormalize(s.audio_normalize);
         // settings.json хранит буфер строкой; нечисловое значение игнорируем.
         const parsed = Number.parseInt(s.demuxer_cache_mb, 10);
-        setDemuxerCacheMb(Number.isFinite(parsed) && parsed> 0 ? parsed : 64);
+        setDemuxerCacheMb(Number.isFinite(parsed) && parsed> 0 ? parsed : 500);
+        const parsedSecs = Number.parseInt(s.demuxer_cache_secs, 10);
+        setDemuxerCacheSecs(Number.isFinite(parsedSecs) && parsedSecs > 0 ? parsedSecs : 60);
       })
       .catch(() => {
         // Бэкенд недоступен — оставляем дефолты
@@ -232,6 +237,15 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
       void runSetting("буфер демаксера", () => invoke("set_demuxer_cache_setting", { megabytes }), () => setDemuxerCacheMb(prev));
     },
     [demuxerCacheMb, runSetting],
+  );
+
+  const selectDemuxerCacheSecs = useCallback(
+    (seconds: number) => {
+      const prev = demuxerCacheSecs;
+      setDemuxerCacheSecs(seconds);
+      void runSetting("длительность буфера демаксера", () => invoke("set_demuxer_cache_secs_setting", { seconds }), () => setDemuxerCacheSecs(prev));
+    },
+    [demuxerCacheSecs, runSetting],
   );
 
   const setAudioLimiterSafe = (enabled: boolean) => {
@@ -1003,14 +1017,27 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
             <OptionBlock
               value={demuxerCacheMb}
               columns="1fr 1fr 1fr 1fr"
-              resetValue={64}
+              resetValue={500}
               resetTitle={dict.settings.general.resetDemuxerCache}
-              onReset={() => selectDemuxerCache(64)}
+              onReset={() => selectDemuxerCache(500)}
               onSelect={(v) => selectDemuxerCache(Number(v))}
               options={DEMUXER_CACHE_OPTIONS.map((val) => ({
                 value: val,
                 label: `${val} ${isRu ? "МБ" : "MB"}`,
                 title: dict.settings.general.DEMUXER_CACHE_TIPS[val],
+              }))}
+            />
+            <OptionBlock
+              title={dict.settings.general.bufferSecondsTitle}
+              value={demuxerCacheSecs}
+              columns="1fr 1fr 1fr 1fr"
+              resetValue={60}
+              resetTitle={dict.settings.general.resetBufferSeconds}
+              onReset={() => selectDemuxerCacheSecs(60)}
+              onSelect={(v) => selectDemuxerCacheSecs(Number(v))}
+              options={DEMUXER_CACHE_SECS_OPTIONS.map((val) => ({
+                value: val,
+                label: `${val} ${dict.settings.general.bufferSecondsUnit}`,
               }))}
             />
           </OptionCard>

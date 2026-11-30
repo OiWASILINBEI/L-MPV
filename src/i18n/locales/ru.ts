@@ -319,7 +319,10 @@ export const ru: TranslationDict = {
       resetHdrRecovery: "Выключить восстановление контраста HDR",
       resetDither: "Сбросить дизеринг на «Авто»",
       resetDebandPreset: "Сбросить силу дебандинга на «Сбалансированный»",
-      resetDemuxerCache: "Сбросить буфер на 64 МБ",
+      resetDemuxerCache: "Сбросить буфер на 500 МБ",
+      bufferSecondsTitle: "Длительность буфера",
+      resetBufferSeconds: "Сбросить длительность буфера на 60 с",
+      bufferSecondsUnit: "с",
       // Блок 12: Подсказки к сегментам (tooltip)
       DEINTERLACE_TIPS: {
         no: "Деинтерлейсинг выключен: чересстрочность на SD-видео остаётся.",

@@ -203,9 +203,14 @@ pub struct AppSettings {
     pub audio_normalize: Option<String>,
 
     /// Размер буфера демаксера: `"50"` / `"150"` / `"500"` / `"1024"` (МБ).
-    /// `None` = `"64"` (текущий захардкоженный дефолт).
+    /// `None` = `"500"`.
     #[serde(default)]
     pub demuxer_cache_mb: Option<String>,
+
+    /// Длительность буфера демаксера в секундах (`cache-secs` / `demuxer-readahead-secs`).
+    /// `None` = `"60"`.
+    #[serde(default)]
+    pub demuxer_cache_secs: Option<String>,
 
     /// Приоритет процесса для Windows: `"normal"` / `"abovenormal"` / `"high"`.
     /// `None` = `"abovenormal"` (повышенный для предотвращения микрофризов и дропов кадров).
@@ -239,6 +244,7 @@ impl Default for AppSettings {
             hwdec_mode: None,
             audio_normalize: None,
             demuxer_cache_mb: None,
+            demuxer_cache_secs: None,
             process_priority: None,
         }
     }

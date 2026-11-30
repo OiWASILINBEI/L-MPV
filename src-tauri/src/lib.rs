@@ -394,6 +394,7 @@ pub fn run() {
             commands::set_hwdec_mode_setting,
             commands::set_audio_normalize_setting,
             commands::set_demuxer_cache_setting,
+            commands::set_demuxer_cache_secs_setting,
             // Автообновление
             updater::check_launch_and_update,
             updater::check_for_updates,

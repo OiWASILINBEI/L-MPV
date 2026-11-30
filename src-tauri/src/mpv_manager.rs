@@ -526,13 +526,19 @@ impl MpvManager {
             // ─── Оптимизация фона и буфера ────────────────
             Self::set_option(&api, handle, "background-color", "#000000");
             Self::set_option(&api, handle, "border-background", "color");
-            Self::set_option(&api, handle, "demuxer-max-bytes", "64MiB");
+            Self::set_option(&api, handle, "demuxer-max-bytes", "500MiB");
             // Start on the first decodable data, then prefetch within the byte cap.
             // mpv owns underrun recovery; user pause and the frontend startup hold
             // must never be toggled by a second, application-level buffer controller.
             Self::set_option(&api, handle, "cache", "yes");
-            Self::set_option(&api, handle, "cache-secs", "20");
-            Self::set_option(&api, handle, "demuxer-readahead-secs", "20");
+            let cache_secs = saved_settings
+                .demuxer_cache_secs
+                .as_deref()
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(60)
+                .clamp(5, 600);
+            Self::set_option(&api, handle, "cache-secs", &cache_secs.to_string());
+            Self::set_option(&api, handle, "demuxer-readahead-secs", &cache_secs.to_string());
             Self::set_option(&api, handle, "demuxer-cache-wait", "no");
             Self::set_option(&api, handle, "cache-pause-initial", "no");
             Self::set_option(&api, handle, "cache-pause-wait", "1");
@@ -901,6 +907,21 @@ impl MpvManager {
             return Err(format!("Недопустимый размер буфера: {mb} МБ"));
         }
         self.set_property_string("demuxer-max-bytes", &format!("{mb}MiB"))
+    }
+
+    /// Устанавливает длительность буфера демаксера в секундах.
+    ///
+    /// Управляет `cache-secs` и `demuxer-readahead-secs`: ограничивает,
+    /// на сколько секунд вперёд mpv читает сетевой поток.
+    pub fn set_demuxer_cache_secs(
+        &self,
+        secs: u32,
+    ) -> Result<(), String> {
+        if !(5..=600).contains(&secs) {
+            return Err(format!("Недопустимая длительность буфера: {secs} с"));
+        }
+        self.set_property_string("cache-secs", &secs.to_string())?;
+        self.set_property_string("demuxer-readahead-secs", &secs.to_string())
     }
 
     /// Внутренний метод для безопасного доступа к handle

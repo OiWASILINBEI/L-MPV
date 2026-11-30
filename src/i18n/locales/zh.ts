@@ -310,7 +310,10 @@ export const zh: TranslationDict = {
       resetHdrRecovery: "关闭 HDR 对比度恢复",
       resetDither: "将抖动重置为自动",
       resetDebandPreset: "将去色带强度重置为均衡",
-      resetDemuxerCache: "将缓冲重置为 64 MB",
+      resetDemuxerCache: "将缓冲重置为 500 MB",
+      bufferSecondsTitle: "缓存时长",
+      resetBufferSeconds: "将缓存时长重置为 60 秒",
+      bufferSecondsUnit: "秒",
       // 区块 12：分段选项提示
       DEINTERLACE_TIPS: {
         no: "关闭去隔行：标清录像上的梳状条纹保持可见。",

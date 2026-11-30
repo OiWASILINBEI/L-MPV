@@ -296,6 +296,9 @@ export interface TranslationDict {
       resetDither: string;
       resetDebandPreset: string;
       resetDemuxerCache: string;
+      bufferSecondsTitle: string;
+      resetBufferSeconds: string;
+      bufferSecondsUnit: string;
       DEINTERLACE_TIPS: Record<string, string>;
       HWDEC_TIPS: Record<string, string>;
       AUDIO_NORMALIZE_TIPS: Record<string, string>;
