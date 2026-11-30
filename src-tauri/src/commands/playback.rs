@@ -181,6 +181,20 @@ fn open_file_internal_with_resume(
         "loadfile \"{}\" replace",
         safe_target
     ))?;
+    // 命令行传入的外挂音轨 / 字幕：紧跟 loadfile 排队执行，
+    // 开播即刻出声，不再等文件进入播放状态后才挂载。
+    for url in &mpv_cli.audio_files {
+        let _ = state.mpv.command(&format!(
+            "audio-add \"{}\" select",
+            escape_mpv_path(url)
+        ));
+    }
+    for url in &mpv_cli.sub_files {
+        let _ = state.mpv.command(&format!(
+            "sub-add \"{}\" select",
+            escape_mpv_path(url)
+        ));
+    }
     let _ = state.mpv.set_property_double("video-zoom", 0.0);
     let _ = state.mpv.set_property_double("video-pan-x", 0.0);
     let _ = state.mpv.set_property_double("video-pan-y", 0.0);
@@ -199,7 +213,6 @@ fn open_file_internal_with_resume(
     let bg_mpv = state.mpv.clone();
     let bg_app = app.cloned();
     let bg_prev_path = prev_path.clone();
-    let bg_cli = mpv_cli.clone();
     let _ = std::thread::Builder::new()
         .name("lmpv-open-bg".to_string())
         .spawn(move || {
@@ -220,29 +233,6 @@ fn open_file_internal_with_resume(
                     Some(generation),
                     &bg_prev_path,
                 );
-            }
-            // 命令行传入的外挂音轨 / 字幕：等文件真正开始播放后再挂载，
-            // 避免挂到上一个文件上。
-            if !bg_cli.audio_files.is_empty() || !bg_cli.sub_files.is_empty() {
-                // 等待文件进入可播放状态；URL 被重定向导致路径对不上时不阻断挂载，
-                // 只要 generation 未变就继续。
-                let _ = super::background_io::wait_for_open(
-                    &bg_mpv, &target_path.to_string_lossy(), &bg_prev_path, generation, false,
-                );
-                if current_open_generation() == generation {
-                    for url in &bg_cli.audio_files {
-                        let _ = bg_mpv.command(&format!(
-                            "audio-add \"{}\" select",
-                            escape_mpv_path(url)
-                        ));
-                    }
-                    for url in &bg_cli.sub_files {
-                        let _ = bg_mpv.command(&format!(
-                            "sub-add \"{}\" select",
-                            escape_mpv_path(url)
-                        ));
-                    }
-                }
             }
             open_work.audio_selected();
             if current_open_generation() != generation {
