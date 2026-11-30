@@ -1204,6 +1204,16 @@ impl MpvManager {
         })
     }
 
+    /// 设置 mpv 选项（属性不可写时的兜底）。
+    pub fn set_option_string(&self, name: &str, value: &str) -> Result<(), String> {
+        self.with_handle(|handle| {
+            unsafe {
+                Self::set_option(&self.api, handle, name, value);
+            }
+            Ok(())
+        })
+    }
+
     pub fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
         self.with_handle(|handle| {
             let c_name = CString::new(name).map_err(|e| format!("Ошибка CString: {}", e))?;

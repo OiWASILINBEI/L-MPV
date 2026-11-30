@@ -33,7 +33,7 @@ export function savedNavigationWidth(): number {
 /** Explorer opens media; subtitles attach to the already opened media. */
 export async function openExplorerFile(
   entry: ExplorerEntry, hasMedia: boolean, loadTracks: () => Promise<void>,
-  invoke: (command: string, args: { path: string }) => Promise<unknown>,
+  invoke: (command: string, args: { path: string; options?: unknown }) => Promise<unknown>,
 ): Promise<void> {
   if (entry.kind === "directory" || entry.kind === "file") return;
   if (entry.kind === "subtitle") {
@@ -41,7 +41,7 @@ export async function openExplorerFile(
     await invoke("load_subtitle_file", { path: entry.path });
     await loadTracks();
   } else {
-    await invoke("open_file", { path: entry.path });
+    await invoke("open_file", { path: entry.path, options: null });
   }
 }
 

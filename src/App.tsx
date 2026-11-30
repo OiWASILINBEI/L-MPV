@@ -442,8 +442,16 @@ function App() {
       })
       .catch(console.error);
 
-    const unlistenFile = listen<string>('open-file-cli', (event) => {
-      invoke("open_file", { path: event.payload }).catch((err) => {
+    type OpenFileCliPayload = {
+      path: string;
+      options?: Record<string, unknown> | null;
+    };
+    const unlistenFile = listen<string | OpenFileCliPayload>('open-file-cli', (event) => {
+      const payload = typeof event.payload === 'string'
+        ? { path: event.payload, options: null }
+        : { path: event.payload?.path || "", options: event.payload?.options ?? null };
+      if (!payload.path) return;
+      invoke("open_file", { path: payload.path, options: payload.options }).catch((err) => {
         console.error("Ошибка открытия файла из CLI:", err);
         const dict = getDict(getEffectiveLocale());
         triggerOsd(dict.osd.openFileErr, 3200, true);
@@ -714,7 +722,7 @@ function App() {
   const handleOpenFile = useCallback(async (filePath?: string) => {
     try {
       if (filePath) {
-        await invoke("open_file", { path: filePath });
+        await invoke("open_file", { path: filePath, options: null });
         return;
       }
       const file = await open({
@@ -735,7 +743,7 @@ function App() {
         ],
       });
       if (file) {
-        await invoke("open_file", { path: file });
+        await invoke("open_file", { path: file, options: null });
       }
     } catch (err) {
       console.error("Ошибка открытия файла:", err);
@@ -1320,7 +1328,7 @@ function App() {
         navigator.clipboard.readText().then((text) => {
           const url = (text || "").trim();
           if (/^https?:\/\/\S+$/i.test(url)) {
-            invoke("open_file", { path: url }).catch(() => {});
+            invoke("open_file", { path: url, options: null }).catch(() => {});
           }
         }).catch(() => {});
         return;
@@ -1408,7 +1416,7 @@ function App() {
       }
     } else {
       try {
-        await invoke("open_file", { path: file });
+        await invoke("open_file", { path: file, options: null });
       } catch (err) {
         console.error("Ошибка открытия файла:", err);
         showOsd(d.osd.openFileErr, { isError: true });

@@ -36,8 +36,15 @@ pub fn open_file(
     app: tauri::AppHandle,
     state: State<'_, PlayerState>,
     path: String,
+    options: Option<crate::MpvCliOptions>,
 ) -> Result<(), String> {
-    open_file_internal(&state, &path, Some(&app))
+    open_file_internal_with_resume(
+        &state,
+        &path,
+        None,
+        Some(&app),
+        &options.unwrap_or_default(),
+    )
 }
 
 /// Внутренняя функция открытия файла с опциональной отправкой события обновления плейлиста.
@@ -50,7 +57,17 @@ pub fn open_file_internal(
     path: &str,
     app: Option<&tauri::AppHandle>,
 ) -> Result<(), String> {
-    open_file_internal_with_resume(state, path, None, app)
+    open_file_internal_with_resume(state, path, None, app, &crate::MpvCliOptions::default())
+}
+
+/// Открытие файла с mpv-параметрами из командной строки (URL Scheme Handler).
+pub fn open_file_internal_with_options(
+    state: &PlayerState,
+    path: &str,
+    app: Option<&tauri::AppHandle>,
+    options: &crate::MpvCliOptions,
+) -> Result<(), String> {
+    open_file_internal_with_resume(state, path, None, app, options)
 }
 
 /// Открытие файла после перезапуска в процессе автообновления с восстановлением точной позиции и статуса паузы.
@@ -69,7 +86,50 @@ pub fn open_file_after_update_resume(
         path,
         Some(position.max(0.0)),
         app,
+        &crate::MpvCliOptions::default(),
     )
+}
+
+/// 设置单个 mpv 选项：优先按属性写，失败时退回选项接口。
+fn set_mpv_cli_option(state: &PlayerState, name: &str, value: &str) {
+    if state.mpv.set_property_string(name, value).is_err() {
+        let _ = state.mpv.set_option_string(name, value);
+    }
+}
+
+/// 还原上一轮命令行参数对应的 mpv 选项，避免残留影响下一个文件。
+fn reset_cli_mpv_options(state: &PlayerState) {
+    for name in [
+        "http-header-fields",
+        "http-proxy",
+        "ytdl-format",
+        "ytdl-raw-options",
+        "force-media-title",
+    ] {
+        let _ = state.mpv.set_property_string(name, "");
+    }
+}
+
+/// 将命令行传入的 mpv 参数应用到 libmpv。
+fn apply_cli_mpv_options(state: &PlayerState, opts: &crate::MpvCliOptions) {
+    if let Some(v) = opts.http_header_fields.as_deref() {
+        set_mpv_cli_option(state, "http-header-fields", v);
+    }
+    if let Some(v) = opts.http_proxy.as_deref() {
+        set_mpv_cli_option(state, "http-proxy", v);
+    }
+    if let Some(v) = opts.ytdl_format.as_deref() {
+        set_mpv_cli_option(state, "ytdl-format", v);
+    }
+    if let Some(v) = opts.ytdl_raw_options.as_deref() {
+        set_mpv_cli_option(state, "ytdl-raw-options", v);
+    }
+    if let Some(v) = opts.script_opts.as_deref() {
+        set_mpv_cli_option(state, "script-opts", v);
+    }
+    if let Some(v) = opts.force_media_title.as_deref() {
+        set_mpv_cli_option(state, "force-media-title", v);
+    }
 }
 
 fn open_file_internal_with_resume(
@@ -77,6 +137,7 @@ fn open_file_internal_with_resume(
     path: &str,
     explicit_start: Option<f64>,
     app: Option<&tauri::AppHandle>,
+    mpv_cli: &crate::MpvCliOptions,
 ) -> Result<(), String> {
     super::startup::cancel_startup_for_other_file(state, path)?;
     // Сохранение позиции предыдущего файла перед открытием нового
@@ -84,6 +145,12 @@ fn open_file_internal_with_resume(
         save_current_playback_position(state);
         save_history_to_disk();
     }
+
+    // 应用命令行传入的 mpv 参数（外挂轨、请求头、代理、yt-dlp、标题等）。
+    // 每次打开先还原上一轮参数，避免残留影响新文件；命令行 --start 优先于历史进度。
+    reset_cli_mpv_options(state);
+    apply_cli_mpv_options(state, mpv_cli);
+    let explicit_start = mpv_cli.start.or(explicit_start);
 
     let transition = super::dir_scan::lock_open_transition()?;
 
@@ -132,6 +199,7 @@ fn open_file_internal_with_resume(
     let bg_mpv = state.mpv.clone();
     let bg_app = app.cloned();
     let bg_prev_path = prev_path.clone();
+    let bg_cli = mpv_cli.clone();
     let _ = std::thread::Builder::new()
         .name("lmpv-open-bg".to_string())
         .spawn(move || {
@@ -152,6 +220,29 @@ fn open_file_internal_with_resume(
                     Some(generation),
                     &bg_prev_path,
                 );
+            }
+            // 命令行传入的外挂音轨 / 字幕：等文件真正开始播放后再挂载，
+            // 避免挂到上一个文件上。
+            if !bg_cli.audio_files.is_empty() || !bg_cli.sub_files.is_empty() {
+                // 等待文件进入可播放状态；URL 被重定向导致路径对不上时不阻断挂载，
+                // 只要 generation 未变就继续。
+                let _ = super::background_io::wait_for_open(
+                    &bg_mpv, &target_path.to_string_lossy(), &bg_prev_path, generation, false,
+                );
+                if current_open_generation() == generation {
+                    for url in &bg_cli.audio_files {
+                        let _ = bg_mpv.command(&format!(
+                            "audio-add \"{}\" select",
+                            escape_mpv_path(url)
+                        ));
+                    }
+                    for url in &bg_cli.sub_files {
+                        let _ = bg_mpv.command(&format!(
+                            "sub-add \"{}\" select",
+                            escape_mpv_path(url)
+                        ));
+                    }
+                }
             }
             open_work.audio_selected();
             if current_open_generation() != generation {

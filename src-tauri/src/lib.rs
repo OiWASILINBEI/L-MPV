@@ -25,7 +25,43 @@ pub mod updater;
 pub mod window_aspect_ratio;
 
 use commands::PlayerState;
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
+
+/// mpv 命令行参数（白名单），由外部调用方（如 URL Scheme Handler）传入。
+///
+/// 只解析下列安全选项，其余参数一律忽略，避免网页通过命令行注入任意 mpv 功能。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MpvCliOptions {
+    /// 外挂音轨地址（`--audio-file`，可重复）。
+    pub audio_files: Vec<String>,
+    /// 外挂字幕地址（`--sub-file`，可重复）。
+    pub sub_files: Vec<String>,
+    /// 合并后的 HTTP 请求头（`--http-header-fields`，如 Referer / Cookie / Origin）。
+    pub http_header_fields: Option<String>,
+    /// 网络代理（`--http-proxy`）。
+    pub http_proxy: Option<String>,
+    /// yt-dlp 格式（`--ytdl-format`）。
+    pub ytdl_format: Option<String>,
+    /// 合并后的 yt-dlp 原始参数（`--ytdl-raw-options`）。
+    pub ytdl_raw_options: Option<String>,
+    /// 脚本参数（`--script-opts`）。
+    pub script_opts: Option<String>,
+    /// 强制显示的媒体标题（`--force-media-title`）。
+    pub force_media_title: Option<String>,
+    /// 起播时间，单位秒（`--start`）。
+    pub start: Option<f64>,
+}
+
+/// 单实例转发事件 `open-file-cli` 的负载。
+#[derive(Debug, Clone, Serialize)]
+pub struct OpenFileCliPayload {
+    /// 要打开的文件路径或 URL。
+    pub path: String,
+    /// 随命令行传入的 mpv 选项。
+    pub options: MpvCliOptions,
+}
 
 /// Результат разбора аргументов командной строки при запуске или повторном вызове.
 #[derive(Debug, Clone, Default)]
@@ -34,25 +70,82 @@ pub struct ParsedCliArgs {
     pub file_path: Option<String>,
     /// Флаг открытия окна MediaInfo (`--mediainfo`, `-mediainfo`, `/mediainfo`).
     pub open_mediainfo: bool,
+    /// Поддерживаемые mpv-параметры командной строки.
+    pub mpv: MpvCliOptions,
+}
+
+/// 解析 `--start` 的取值：支持纯秒数（`123.5`）和 `HH:MM:SS` / `MM:SS`。
+fn parse_start_seconds(raw: &str) -> Option<f64> {
+    let raw = raw.trim().trim_matches('"');
+    if let Ok(value) = raw.parse::<f64>() {
+        return Some(value.max(0.0));
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    let seconds = match parts.as_slice() {
+        [h, m, s] => {
+            h.parse::<f64>().ok()? * 3600.0
+                + m.parse::<f64>().ok()? * 60.0
+                + s.parse::<f64>().ok()?
+        }
+        [m, s] => m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?,
+        _ => return None,
+    };
+    Some(seconds.max(0.0))
 }
 
 /// Универсальный разбор аргументов командной строки.
 pub fn parse_cli_args<I: IntoIterator<Item = String>>(args: I) -> ParsedCliArgs {
     let mut file_path = None;
     let mut open_mediainfo = false;
+    let mut mpv = MpvCliOptions::default();
+    let mut headers: Vec<String> = Vec::new();
+    let mut ytdl_raw: Vec<String> = Vec::new();
 
     for arg in args.into_iter().skip(1) {
         let lower = arg.to_lowercase();
         if lower == "--mediainfo" || lower == "-mediainfo" || lower == "/mediainfo" {
             open_mediainfo = true;
-        } else if !arg.starts_with('-') && !arg.starts_with('/') && file_path.is_none() {
+            continue;
+        }
+        // Поддерживаемые mpv-опции: --name=value. Неизвестные параметры игнорируются.
+        if let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
+            let (name, value) = match rest.split_once('=') {
+                Some((n, v)) => (n.to_lowercase(), v.trim_matches('"').to_string()),
+                None => (rest.to_lowercase(), String::new()),
+            };
+            if value.is_empty() {
+                continue;
+            }
+            match name.as_str() {
+                "audio-file" => mpv.audio_files.push(value),
+                "sub-file" => mpv.sub_files.push(value),
+                "http-header-fields" => headers.push(value),
+                "http-proxy" => mpv.http_proxy = Some(value),
+                "ytdl-format" => mpv.ytdl_format = Some(value),
+                "ytdl-raw-options" => ytdl_raw.push(value),
+                "script-opts" => mpv.script_opts = Some(value),
+                "force-media-title" => mpv.force_media_title = Some(value),
+                "start" => mpv.start = parse_start_seconds(&value),
+                _ => {}
+            }
+            continue;
+        }
+        if !arg.starts_with('/') && file_path.is_none() {
             file_path = Some(arg);
         }
+    }
+
+    if !headers.is_empty() {
+        mpv.http_header_fields = Some(headers.join(","));
+    }
+    if !ytdl_raw.is_empty() {
+        mpv.ytdl_raw_options = Some(ytdl_raw.join(","));
     }
 
     ParsedCliArgs {
         file_path,
         open_mediainfo,
+        mpv,
     }
 }
 
@@ -131,7 +224,11 @@ pub fn run() {
                         let _ = mediainfo::open_or_update_mediainfo_window(&app, &path);
                     });
                 } else {
-                    let _ = app.emit("open-file-cli", path);
+                    let payload = OpenFileCliPayload {
+                        path: path.clone(),
+                        options: cli.mpv.clone(),
+                    };
+                    let _ = app.emit("open-file-cli", payload);
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.show();
                         let _ = window.unminimize();
@@ -455,7 +552,7 @@ pub fn run() {
                 let app_h = app.handle().clone();
                 commands::arm_startup_playback(&state, path)
                     .map_err(std::io::Error::other)?;
-                if let Err(e) = commands::open_file_internal(&state, path, Some(&app_h)) {
+                if let Err(e) = commands::open_file_internal_with_options(&state, path, Some(&app_h), &cli.mpv) {
                     let _ = commands::cancel_startup_playback(&state, true);
                     eprintln!("[L-MPV] Ошибка открытия файла при запуске: {}", e);
                     window.show().ok();
