@@ -3,7 +3,7 @@ import { supportsTimelineThumbnail, thumbnailWidth as pickThumbnailWidth } from 
 import { prewarmTimelineThumbnail, useTimelineStoryboard } from "../../hooks/useTimelineStoryboard";
 import { getActiveUiScale } from "../../theme/tokens";
 import React, { useState, useRef, useCallback, useMemo, useEffect } from "react";
-import { usePlayerState, usePlayerProgress } from "../../contexts/PlayerStateContext";
+import { usePlayerState, usePlayerProgress, useLiveState } from "../../contexts/PlayerStateContext";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { formatTime } from "../../utils/timeUtils";
 import { AudioVisualizer } from "./AudioVisualizer";
@@ -87,12 +87,13 @@ function clientXToRatio(clientX: number, rect: DOMRect): number {
 interface TimelineSegmentProps {
   flexBasis: number;
   segProgress: number;
+  segBufferedProgress: number;
   segGhostProgress: number;
   isHovered?: boolean;
 }
 
 const TimelineSegment = React.memo<TimelineSegmentProps>(
-  ({ flexBasis, segProgress, segGhostProgress, isHovered = false }) => (
+  ({ flexBasis, segProgress, segBufferedProgress, segGhostProgress, isHovered = false }) => (
     <div
       className={`timeline__segment ${isHovered ? "timeline__segment--hovered" : ""}`}
       style={{
@@ -100,6 +101,12 @@ const TimelineSegment = React.memo<TimelineSegmentProps>(
       }}
       >
       <div className="timeline__segment-bg" />
+      {segBufferedProgress> 0 && (
+        <div
+          className="timeline__segment-buffered"
+          style={{ width: `${segBufferedProgress}%` }}
+        />
+      )}
       {segGhostProgress> 0 && (
         <div
           className="timeline__segment-ghost"
@@ -165,6 +172,7 @@ export const Timeline = React.memo(() => {
     prolongControlsIfActive,
   } = usePlayerState();
   const { position, duration, seeking, seekTarget } = usePlayerProgress();
+  const liveState = useLiveState();
   const [previewEnabled, setPreviewEnabled] = useState(isTimelinePreviewEnabled);
   useEffect(() => {
     const sync = () => setPreviewEnabled(isTimelinePreviewEnabled());
@@ -214,6 +222,12 @@ export const Timeline = React.memo(() => {
   const rawPos = mousePosition ?? (seeking && seekTarget !== null ? seekTarget : position);
   const displayPos = Number.isFinite(rawPos) ? Math.max(0, Math.min(safeDuration, rawPos)) : 0;
   const thumbPct = safeDuration > 0 ? Math.max(0, Math.min(100, (displayPos / safeDuration) * 100)) : 0;
+  // 缓存进度只对网络流有意义；本地文件不渲染这一层。
+  const isNetworkStream = /^https?:\/\//i.test(mediaPath);
+  const cacheTime = liveState?.cache_time ?? 0;
+  const bufferedPos = isNetworkStream && cacheTime > 0 && safeDuration > 0
+    ? Math.min(safeDuration, Math.max(0, position) + cacheTime)
+    : 0;
 
   const segments = useMemo(
     () => buildTimelineSegments(
@@ -542,6 +556,9 @@ export const Timeline = React.memo(() => {
             const segDur = seg.end - seg.start;
             const flexBasis = safeDuration> 0 ? (segDur / safeDuration) * 100 : 100;
             const segProgress = segDur> 0 ? calcSegPercent(displayPos, seg.start, seg.end) : 0;
+            const segBuffered = bufferedPos > 0 && segDur > 0
+              ? calcSegPercent(bufferedPos, seg.start, seg.end)
+              : 0;
             const segGhost = hoverInfo && segDur> 0
               ? calcSegPercent(hoverInfo.time, seg.start, seg.end)
               : 0;
@@ -552,6 +569,7 @@ export const Timeline = React.memo(() => {
                 key={`${seg.start}-${i}`}
                 flexBasis={flexBasis}
                 segProgress={segProgress}
+                segBufferedProgress={segBuffered}
                 segGhostProgress={segGhost}
                 isHovered={isHovered}
               />

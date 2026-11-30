@@ -185,13 +185,13 @@ fn open_file_internal_with_resume(
     // 开播即刻出声，不再等文件进入播放状态后才挂载。
     for url in &mpv_cli.audio_files {
         let _ = state.mpv.command(&format!(
-            "audio-add \"{}\" select",
+            "audio-add \"{}\" select \"外挂音轨\"",
             escape_mpv_path(url)
         ));
     }
     for url in &mpv_cli.sub_files {
         let _ = state.mpv.command(&format!(
-            "sub-add \"{}\" select",
+            "sub-add \"{}\" select \"外挂字幕\"",
             escape_mpv_path(url)
         ));
     }

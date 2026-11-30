@@ -1518,6 +1518,7 @@ impl MpvManager {
             let path = Self::get_string_raw(&self.api, handle, c"path");
             let position = Self::get_double_raw(&self.api, handle, c"time-pos");
             let duration = Self::get_double_raw(&self.api, handle, c"duration");
+            let cache_time = Self::get_double_raw(&self.api, handle, c"demuxer-cache-time");
             let frame = Self::get_double_raw(
                 &self.api,
                 handle,
@@ -1619,6 +1620,7 @@ impl MpvManager {
                 video_bitrate,
                 dropped_frames,
                 stream_pos,
+                cache_time: if cache_time.is_finite() && cache_time > 0.0 { cache_time } else { 0.0 },
                 path,
                 video_width: output_status.width,
                 video_height: output_status.height,

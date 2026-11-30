@@ -186,6 +186,16 @@
   border-radius: var(--radius-xs, 4px);
 }
 
+.timeline__segment-buffered {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: var(--accent-gradient, var(--accent));
+  opacity: 0.35;
+  border-radius: var(--radius-xs, 4px);
+}
+
 .timeline__segment-ghost {
   position: absolute;
   top: 0;

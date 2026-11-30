@@ -37,7 +37,7 @@ const AUDIO_NORMALIZE_KEY_MAP = {
 const DEBAND_PRESET_OPTIONS = ["light", "balanced", "strong"] as const;
 
 const DEMUXER_CACHE_OPTIONS = [50, 150, 500, 1024] as const;
-const DEMUXER_CACHE_SECS_OPTIONS = [10, 20, 30, 60] as const;
+const DEMUXER_CACHE_SECS_OPTIONS = [30, 60, 120, 240] as const;
 
 interface GeneralSettingsTabProps {
   multiInstance: boolean;

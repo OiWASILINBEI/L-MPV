@@ -54,6 +54,7 @@ export interface PlaybackState {
   video_bitrate: number;
   dropped_frames: number;
   stream_pos: number;
+  cache_time: number;
   path: string;
   video_width: number;
   video_height: number;
