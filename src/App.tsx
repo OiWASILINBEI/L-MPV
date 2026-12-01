@@ -533,30 +533,40 @@ function App() {
         ]);
         if (!isFs && !isMax) {
           const videoAspect = w / h;
-          let targetWidth = w / scaleFactor;
-          let targetHeight = h / scaleFactor;
-          
+
           // Ограничиваем сверху (чтобы окно не вылезало за экран и не было огромным)
           const MAX_COMFORTABLE_WIDTH = 1280;
           const MAX_COMFORTABLE_HEIGHT = 720;
 
           const maxWidth = Math.min(window.screen.availWidth * 0.85, MAX_COMFORTABLE_WIDTH);
           const maxHeight = Math.min(window.screen.availHeight * 0.85, MAX_COMFORTABLE_HEIGHT);
-          
-          if (targetWidth> maxWidth || targetHeight> maxHeight) {
-            const ratio = Math.min(maxWidth / targetWidth, maxHeight / targetHeight);
-            targetWidth = targetWidth * ratio;
-            targetHeight = targetHeight * ratio;
-          }
-          
-          // Ограничиваем снизу для сохранения читаемости UI и пропорций
+
+          let targetWidth = w / scaleFactor;
+          let targetHeight = h / scaleFactor;
+
+          // Вписываем натуральный размер видео в допустимую область с сохранением пропорций
+          const fitRatio = Math.min(1, maxWidth / targetWidth, maxHeight / targetHeight);
+          targetWidth *= fitRatio;
+          targetHeight *= fitRatio;
+
+          // Ограничиваем снизу для сохранения читаемости UI, но только если окно
+          // после этого всё ещё помещается в экран (иначе верх/низ уходят за края).
           const MIN_WIDTH = 560;
           const MIN_HEIGHT = 180;
-          
-          if (targetWidth < MIN_WIDTH || targetHeight < MIN_HEIGHT) {
-            const ratio = Math.max(MIN_WIDTH / targetWidth, MIN_HEIGHT / targetHeight);
-            targetWidth = targetWidth * ratio;
-            targetHeight = targetHeight * ratio;
+
+          if (targetWidth < MIN_WIDTH) {
+            const minWidthHeight = MIN_WIDTH / videoAspect;
+            if (minWidthHeight <= maxHeight) {
+              targetWidth = MIN_WIDTH;
+              targetHeight = minWidthHeight;
+            }
+          }
+          if (targetHeight < MIN_HEIGHT) {
+            const minHeightWidth = MIN_HEIGHT * videoAspect;
+            if (minHeightWidth <= maxWidth) {
+              targetHeight = MIN_HEIGHT;
+              targetWidth = minHeightWidth;
+            }
           }
           
           // Четные физические размеры исключают субпиксельные 1px полосы рассинхронизации DirectX swapchain
