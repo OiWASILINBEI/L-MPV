@@ -86,6 +86,11 @@ const TRACK_DOWNLOAD_SPINNER_STYLE: React.CSSProperties = {
   flexShrink: 0,
   color: "var(--accent-text)",
 };
+
+/** Границы и шаг точной подстройки скорости колесом мыши */
+const SPEED_WHEEL_MIN = 0.25;
+const SPEED_WHEEL_MAX = 4.0;
+const SPEED_WHEEL_STEP = 0.01;
 import { ControlsOverflow, type OverflowAction } from "./controls/ControlsOverflow";
 
 export function PlayerControls({
@@ -995,7 +1000,19 @@ export function PlayerControls({
     ) : null
   );
 
+  // ─── Точная подстройка скорости колесом мыши (шаг 0.01x) ───
+  const speedWheelRef = useRef<number>(mediaInfo?.speed ?? 1.0);
+  const speedWheelAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    // Не перетираем локальное значение устаревшим ответом опроса сразу после прокрутки
+    if (Date.now() - speedWheelAtRef.current > 700) {
+      speedWheelRef.current = mediaInfo?.speed ?? 1.0;
+    }
+  }, [mediaInfo?.speed]);
+
   const handleSetSpeed = useCallback(async (newSpeed: number) => {
+    speedWheelRef.current = newSpeed;
     try {
       await invoke("set_speed", { speed: newSpeed });
       showOsd(dict.osd.speed(formatSpeedValue(newSpeed)), { icon: "speed" });
@@ -1031,6 +1048,27 @@ export function PlayerControls({
     [activePopover, closePopover, showMediaInfo, onToggleMediaInfo, onCloseChapters, openPopover]
   );
 
+  const handleSpeedWheel = useCallback(
+    (e: React.WheelEvent) => {
+      e.preventDefault();
+      const step = e.deltaY < 0 ? SPEED_WHEEL_STEP : -SPEED_WHEEL_STEP;
+      const next = Math.min(
+        SPEED_WHEEL_MAX,
+        Math.max(
+          SPEED_WHEEL_MIN,
+          Math.round((speedWheelRef.current + step) * 100) / 100
+        )
+      );
+      if (Math.abs(next - speedWheelRef.current) < 0.001) {
+        return;
+      }
+      speedWheelRef.current = next;
+      speedWheelAtRef.current = Date.now();
+      void handleSetSpeed(next);
+    },
+    [handleSetSpeed]
+  );
+
   const renderSpeedButtonContent = () => {
     const currentSpeed = mediaInfo?.speed ?? 1.0;
     const formatted = formatSpeedValue(currentSpeed);
@@ -1046,6 +1084,7 @@ export function PlayerControls({
         id="btn-playback-speed"
         onClick={handleSpeedButtonClick}
         onContextMenu={handleSpeedButtonContextMenu}
+        onWheel={handleSpeedWheel}
         title={dict.controls.speedHint || "Скорость: ЛКМ — переключить, ПКМ — меню выбора"}
         aria-label={`${dict.controls.speed || "Скорость"}: ${formatted}`}
       >

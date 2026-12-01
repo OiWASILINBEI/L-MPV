@@ -83,7 +83,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
   isOpen,
   onToggle,
 }) => {
-  const { dict } = useTranslation();
+  const { dict, locale } = useTranslation();
   const [config, setConfig] = useState<HeatmapConfig>(() => getHeatmapConfig());
   const [isClearingCache, setIsClearingCache] = useState<boolean>(false);
   const [cacheFeedback, setCacheFeedback] = useState<string | null>(null);
@@ -564,7 +564,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
                       data-reset-hidden={isDefaultPalette}
                       disabled={isDefaultPalette}
                       tabIndex={isDefaultPalette ? -1 : 0}
-                      aria-label="Сбросить палитру спектра"
+                      aria-label={locale === "zh" ? "重置频谱配色" : locale === "en" ? "Reset spectrum palette" : "Сбросить палитру спектра"}
                     >
                       <RotateCcw size={16} />
                     </button>

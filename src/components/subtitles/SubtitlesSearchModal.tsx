@@ -267,7 +267,7 @@ export function SubtitlesSearchModal({ onClose }: SubtitlesSearchModalProps) {
     const trackLang = currentDisplayedTrack?.lang || activeTrack?.lang;
     return normalizeSubtitleLocale(
       trackLang,
-      appLocale === "ru" ? "ru-RU" : "en-US"
+      appLocale === "ru" ? "ru-RU" : appLocale === "zh" ? "zh-CN" : "en-US"
     );
   }, [currentDisplayedTrack?.lang, activeTrack?.lang, appLocale]);
 

@@ -273,7 +273,7 @@ export function HotkeysSettingsTab({
         targetId,
         targetIndex: index,
         ownerId: UPSCALE_OFF_ACTION_ID,
-        ownerLabel: offAction?.label || dict.settings.hotkeys.fallbackOwner,
+        ownerLabel: dict.settings.hotkeys.actions[UPSCALE_OFF_ACTION_ID] || offAction?.label || dict.settings.hotkeys.fallbackOwner,
         reserved: true,
       });
       return;
@@ -282,9 +282,9 @@ export function HotkeysSettingsTab({
     if (!owner) {
       applyBinding(targetId, index, code, null);
     } else {
-      setConflict({ code, targetId, targetIndex: index, ownerId: owner.id, ownerLabel: owner.label });
+      setConflict({ code, targetId, targetIndex: index, ownerId: owner.id, ownerLabel: dict.settings.hotkeys.actions[owner.id] || owner.label });
     }
-  }, [applyBinding, cancelRecording, dict.settings.hotkeys.fallbackOwner]);
+  }, [applyBinding, cancelRecording, dict.settings.hotkeys.fallbackOwner, dict.settings.hotkeys.actions]);
 
   const handleMouseRecord = useCallback((targetId: string, index: number, e: React.MouseEvent) => {
     e.preventDefault();

@@ -1,5 +1,7 @@
 import { backendReady, backendNeedsUpdate, upscaleErrorMessage } from "../../../utils/upscaleCompatibility";
 import { useTranslation } from "../../../i18n/LanguageContext";
+import { getEffectiveLocale } from "../../../i18n";
+import { localizeBackendText } from "../../../utils/backendTextZh";
 import React, { useState, useEffect, useCallback, useRef, useId } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -249,12 +251,18 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
       const payload = event.payload;
       setDownloadProgress(payload);
       if (payload.stage) {
-        setDownloadProgressText(payload.stage);
+        setDownloadProgressText(
+          localizeBackendText(payload.stage, getEffectiveLocale()) || payload.stage
+        );
       }
       if (payload.is_finished) {
         if (payload.error) {
           setIsDownloadingEngine(false);
-          setErrorMessage(dict.settings.upscaling.errLoadStage(payload.error));
+          setErrorMessage(
+            dict.settings.upscaling.errLoadStage(
+              localizeBackendText(payload.error, getEffectiveLocale()) || payload.error
+            )
+          );
           if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
           downloadTimerRef.current = setTimeout(() => {
             if (isMountedRef.current) {
@@ -263,7 +271,11 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
             }
           }, 4000);
         } else {
-          setEngineSuccessMessage(dict.settings.upscaling.successEngine(payload.stage));
+          setEngineSuccessMessage(
+            dict.settings.upscaling.successEngine(
+              localizeBackendText(payload.stage, getEffectiveLocale()) || payload.stage
+            )
+          );
           setErrorMessage(null);
           refreshStatus();
           if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
@@ -296,7 +308,12 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
       if (p.is_finished) {
         setCompilingModel((curr) => (curr === p.filename ? null : curr));
         if (p.error) {
-          setErrorMessage(dict.settings.upscaling.errCompile(p.filename, p.error));
+          setErrorMessage(
+            dict.settings.upscaling.errCompile(
+              p.filename,
+              localizeBackendText(p.error, getEffectiveLocale()) || p.error
+            )
+          );
         } else {
           setEngineSuccessMessage(dict.settings.upscaling.successCompile(p.filename));
         }
@@ -430,7 +447,11 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
     );
     try {
       const res = await invoke<string>("download_inference_engine", { engine: engineName });
-      setEngineSuccessMessage(dict.settings.upscaling.successInstallLibs(res));
+      setEngineSuccessMessage(
+        dict.settings.upscaling.successInstallLibs(
+          localizeBackendText(res, getEffectiveLocale()) || res
+        )
+      );
       setErrorMessage(null);
       await refreshStatus();
     } catch (err) {
@@ -454,7 +475,11 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
     setErrorMessage(null);
     try {
       const res = await invoke<string>("delete_inference_engine", { backend: settings.backend });
-      setEngineSuccessMessage(dict.settings.upscaling.successRemoveLibs(res));
+      setEngineSuccessMessage(
+        dict.settings.upscaling.successRemoveLibs(
+          localizeBackendText(res, getEffectiveLocale()) || res
+        )
+      );
 
       // Если режим AI был включен с этим движком, отключаем его
       if (settings.mode === "ai") {
@@ -492,7 +517,11 @@ export const UpscalingSettingsSection: React.FC<UpscalingSettingsSectionProps> =
         slot: model.slot,
         filename: model.filename,
       });
-      setEngineSuccessMessage(dict.settings.upscaling.successOptimized(res));
+      setEngineSuccessMessage(
+        dict.settings.upscaling.successOptimized(
+          localizeBackendText(res, getEffectiveLocale()) || res
+        )
+      );
       await refreshStatus();
     } catch (err) {
       console.error(dict.settings.upscaling.errModelCompile, err);

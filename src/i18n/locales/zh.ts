@@ -56,7 +56,7 @@ export const zh: TranslationDict = {
     placeholderHint: "拖放文件到此处，或右键 → 打开",
     skipOpeningShortLabel: (sec) => `+${sec}秒`,
     speed: "播放速度",
-    speedHint: "播放速度：左键切换，右键打开选择菜单",
+    speedHint: "播放速度：左键切换，右键打开选择菜单，滚轮微调 0.01x",
     speedReset: "重置速度 (1.0x)",
   },
 

@@ -1141,14 +1141,12 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       });
       await invoke("set_audio_track", { trackId });
       const t = tracksRef.current.find(x => x.type === "audio" && x.id === trackId);
-      const curLoc = getEffectiveLocale();
+      const d = getDict(getEffectiveLocale());
       if (t) {
-        const prefix = curLoc === "en" ? "Audio: " : "Аудио: ";
-        const fallback = curLoc === "en" ? `Track ${t.id}` : `Дорожка ${t.id}`;
-        invoke("show_osd", { text: `${prefix}${t.title || t.lang || fallback}` }).catch(() => {});
+        const label = t.title || t.lang || d.controls.trackLabel(t.id);
+        invoke("show_osd", { text: d.osd.audioTrack(label) }).catch(() => {});
       } else if (trackId <= 0) {
-        const offText = curLoc === "en" ? "Audio: Off" : "Аудио: Выкл";
-        invoke("show_osd", { text: offText }).catch(() => {});
+        invoke("show_osd", { text: d.osd.audioTrack(d.controls.subOff) }).catch(() => {});
       }
       await loadTracks();
       await refreshMediaInfo();
@@ -1166,9 +1164,8 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
         return next;
       });
       await invoke("disable_subtitles");
-      const curLoc = getEffectiveLocale();
-      const offText = curLoc === "en" ? "Subtitles: Off" : "Субтитры: Выкл";
-      invoke("show_osd", { text: offText }).catch(() => {});
+      const d = getDict(getEffectiveLocale());
+      invoke("show_osd", { text: d.osd.subTrack(d.controls.subOff) }).catch(() => {});
       await loadTracks();
     } catch (e) {
       console.error("Ошибка при отключении субтитров", e);
@@ -1189,10 +1186,9 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       await invoke("set_subtitle_track", { trackId });
       const t = tracksRef.current.find(x => x.type === "sub" && x.id === trackId);
       if (t) {
-        const curLoc = getEffectiveLocale();
-        const prefix = curLoc === "en" ? "Subtitles: " : "Субтитры: ";
-        const fallback = curLoc === "en" ? `Track ${t.id}` : `Дорожка ${t.id}`;
-        invoke("show_osd", { text: `${prefix}${t.title || t.lang || fallback}` }).catch(() => {});
+        const d = getDict(getEffectiveLocale());
+        const label = t.external_filename || t.title || t.lang || d.controls.trackLabel(t.id);
+        invoke("show_osd", { text: d.osd.subTrack(label) }).catch(() => {});
       }
       await loadTracks();
     } catch (e) {
@@ -1448,9 +1444,11 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
         .replace(/[\x00-\x1f\\/:*?"<>|]/g, "_")
         .trim();
       if (!cleanTrackName) {
-        const typeLabel = curLocale === "en"
-          ? (resolvedTrack.type === "audio" ? "Audio" : "Subtitles")
-          : (resolvedTrack.type === "audio" ? "Аудио" : "Субтитры");
+        const typeLabel = curLocale === "zh"
+          ? (resolvedTrack.type === "audio" ? "音频" : "字幕")
+          : curLocale === "en"
+            ? (resolvedTrack.type === "audio" ? "Audio" : "Subtitles")
+            : (resolvedTrack.type === "audio" ? "Аудио" : "Субтитры");
         cleanTrackName = resolvedTrack.lang
           ? `${typeLabel}_${resolvedTrack.lang.toUpperCase()}`
           : `${typeLabel}_${resolvedTrack.id}`;
@@ -1479,12 +1477,16 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       if (saveToVideoDir && videoDir) {
         finalTargetPath = `${videoDir}/${defaultFileName}`;
       } else {
-        const dialogTitle = curLocale === "en"
-          ? `Save ${resolvedTrack.type === "audio" ? "audio track" : "subtitles"}`
-          : `Сохранить ${resolvedTrack.type === "audio" ? "аудиодорожку" : "субтитры"}`;
-        const filterName = curLocale === "en"
-          ? (resolvedTrack.type === "audio" ? "Audio file" : "Subtitles")
-          : (resolvedTrack.type === "audio" ? "Аудиофайл" : "Субтитры");
+        const dialogTitle = curLocale === "zh"
+          ? `保存${resolvedTrack.type === "audio" ? "音轨" : "字幕"}`
+          : curLocale === "en"
+            ? `Save ${resolvedTrack.type === "audio" ? "audio track" : "subtitles"}`
+            : `Сохранить ${resolvedTrack.type === "audio" ? "аудиодорожку" : "субтитры"}`;
+        const filterName = curLocale === "zh"
+          ? (resolvedTrack.type === "audio" ? "音频文件" : "字幕文件")
+          : curLocale === "en"
+            ? (resolvedTrack.type === "audio" ? "Audio file" : "Subtitles")
+            : (resolvedTrack.type === "audio" ? "Аудиофайл" : "Субтитры");
 
         finalTargetPath = await save({
           title: dialogTitle,
@@ -1537,9 +1539,11 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
         downloadClearTimerRef.current = null;
       }, 1400);
 
-      const successLabel = curLocale === "en"
-        ? (resolvedTrack.type === "audio" ? "Audio track saved" : "Subtitles saved")
-        : (resolvedTrack.type === "audio" ? "Аудиодорожка сохранена" : "Субтитры сохранены");
+      const successLabel = curLocale === "zh"
+        ? (resolvedTrack.type === "audio" ? "音轨已保存" : "字幕已保存")
+        : curLocale === "en"
+          ? (resolvedTrack.type === "audio" ? "Audio track saved" : "Subtitles saved")
+          : (resolvedTrack.type === "audio" ? "Аудиодорожка сохранена" : "Субтитры сохранены");
       window.dispatchEvent(
         new CustomEvent("show-osd", {
           detail: `${successLabel}: ${cleanTrackName}.${ext}`,

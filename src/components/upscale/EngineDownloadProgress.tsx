@@ -4,6 +4,7 @@ import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
 import { DownloadProgressPayload } from "./types";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { LiquidProgressFill } from "../common/LiquidProgressFill";
+import { localizeBackendText } from "../../utils/backendTextZh";
 
 export interface EngineDownloadProgressProps {
   /** Текущий объект состояния скачивания с бэкенда. */
@@ -28,7 +29,7 @@ export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = Rea
   isFinished,
   isError,
 }) => {
-  const { dict } = useTranslation();
+  const { dict, locale } = useTranslation();
 
   const isExtracting =
     downloadProgress?.stage?.includes("Распаковка") ||
@@ -104,8 +105,8 @@ export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = Rea
               fontWeight: isFinished ? 600 : 500,
             }}
           >
-            {downloadProgress?.stage ||
-              downloadProgressText ||
+            {localizeBackendText(downloadProgress?.stage, locale) ||
+              localizeBackendText(downloadProgressText, locale) ||
               dict.settings.upscaling.downloadingLibs}
           </span>
         </div>
