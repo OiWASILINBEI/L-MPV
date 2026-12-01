@@ -8,18 +8,17 @@ import {
   X,
   Download,
   Search,
-  Loader2,
   AlertCircle,
   Languages,
   Minus,
-  Square,
-  Minimize2,
-  RefreshCw,
   FileUp,
   ChevronUp,
   ChevronDown,
 } from "lucide-react";
 import { CopyCheckMorphIcon } from "../common/CopyCheckMorphIcon";
+import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
+import { MediaInfoSkeleton } from "../common/ShimmerSkeleton";
+import { WindowMaximizeMorphIcon } from "../common/WindowMaximizeMorphIcon";
 import { PinMorphIcon } from "../player/controls/PinMorphIcon";
 import { parseMediaInfoLines, MediaInfoLang } from "../../utils/mediaInfoParser";
 import {
@@ -534,7 +533,7 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
             aria-label={isMaximized ? L("Восстановить", "Restore", "还原") : L("Развернуть", "Maximize", "最大化")}
             onClick={handleToggleMaximize}
           >
-            {isMaximized ? <Minimize2 size={12} /> : <Square size={11} />}
+            <WindowMaximizeMorphIcon maximized={isMaximized} size={12} strokeWidth={3.0} />
           </button>
           <button
             type="button"
@@ -682,9 +681,10 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
       {/* ─── Основное тело отчёта ──── */}
       <div ref={bodyRef} className="mediainfo-standalone__body">
         {loading && (
-          <div className="mediainfo-standalone__center-state">
-            <Loader2 className="mediainfo-standalone__spinner" size={24} />
-            <span>{L("Анализ медиаконтейнера...", "Analyzing media container...", "正在分析媒体容器...")}</span>
+          <div style={{ padding: "var(--space-4)", width: "100%", overflow: "auto" }}>
+            <MediaInfoSkeleton
+              label={L("Анализ медиаконтейнера...", "Analyzing media container...", "正在分析媒体容器...")}
+            />
           </div>
         )}
 
@@ -708,7 +708,7 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
                 className="mediainfo-standalone__action-btn mt-4"
                 onClick={() => loadMediaInfoForPath(filePath)}
               >
-                <RefreshCw size={12} />
+                <RefreshMorphIcon size={12} />
                 <span>{L("Повторить анализ", "Retry analysis", "重试分析")}</span>
               </button>
             )}

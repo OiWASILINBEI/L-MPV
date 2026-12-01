@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { ChevronDown, ChevronRight, Copy, Check } from "lucide-react";
+import { Copy, Check } from "lucide-react";
+import { ChevronMorphIcon } from "../../common/ChevronMorphIcon";
 import { MediaInfoProcessedSection, getSectionCategoryKey } from "./mediaInfoTypes";
 import { MediaInfoLang } from "../../../utils/mediaInfoParser";
 
@@ -62,7 +63,7 @@ export const MediaInfoSectionItem: React.FC<MediaInfoSectionItemProps> = React.m
             onClick={() => onToggleCollapse(section.id)}
           >
             <span className="mediainfo-section__chevron">
-              {effectiveCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <ChevronMorphIcon collapsed={effectiveCollapsed} mode="down-right" size={14} />
             </span>
             <span className="mediainfo-section__title">{section.title}</span>
             <span className="mediainfo-section__count-badge">

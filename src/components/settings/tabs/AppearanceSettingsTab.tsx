@@ -3,12 +3,13 @@ import { SettingsWindowCard } from "../appearance/SettingsWindowCard";
 import { SettingsIcon } from "../components/SettingsIcon";
 import { useState, useCallback, useEffect } from "react";
 import {
-  Palette, Type, Maximize2, SlidersHorizontal, Square, Sparkles, RotateCcw, Zap, FolderOpen, Eye, Sun
+  Palette, Type, Maximize2, SlidersHorizontal, Square, Zap, FolderOpen, Eye
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { setAnimationsEnabled as applyAnimationsEnabledToDom } from "../../../utils/animationUtils";
 import { AccordionSection } from "../components/AccordionSection";
 import { ColorSchemeSection } from "../components/ColorSchemeSection";
+import { AmbientSettingsSection } from "../sections/AmbientSettingsSection";
 import { VisualizerSettingsSection } from "../sections/VisualizerSettingsSection";
 import { HeatmapSettingsSection } from "../sections/HeatmapSettingsSection";
 import { ControlButtonsSettings } from "../components/ControlButtonsSettings";
@@ -31,7 +32,6 @@ import {
   saveSeekStepSeconds,
   saveSkipOpeningSeconds,
 } from "../../../utils/seekUtils";
-import type { AmbientMode } from "../../../utils/ambientSettingsUtils";
 import type { AmbientSettings } from "../../modals/SettingsModal";
 
 export interface AppearanceSettingsTabProps {
@@ -596,117 +596,14 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                 />
               </AccordionSection>
 
-              {/* 6. Размытие черных полос (Blur) */}
-              <AccordionSection
+              {/* 6. Размытие чёрных полос (Ambient / AmbiLight) */}
+              <AmbientSettingsSection
                 isOpen={!!openSections["app_ambient"]}
                 onToggle={() => toggleSection("app_ambient")}
-                icon={<Sun size={18} />}
-                title={dict.settings.appearance.ambientSection}
-                >
-                <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
-                  {/* Переключатель режимов */}
-                  <div
-                    className="radius-segmented theme-card"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: "var(--space-4)",
-                      padding: "var(--segment-padding)",
-                      background: "var(--surface-card)",
-                      borderRadius: "var(--segment-radius)",
-                      border: "1px solid var(--border)",
-                    }}
-                    >
-                    {[
-                      { id: "off", label: dict.settings.appearance.ambientOff },
-                      { id: "blur", label: dict.settings.appearance.ambientBlur },
-                    ].map((item) => {
-                      const isSel = ambientSettings.mode === item.id;
-                      return (
-                          <button
-                            key={item.id}
-                            onClick={() => updateAmbient({ mode: item.id as AmbientMode }, true)}
-                            type="button"
-                            aria-pressed={isSel}
-                            className={`ambient-choice${isSel ? " ambient-choice--active" : ""}`}
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "var(--space-1)",
-                            padding: "10px 6px",
-                            borderRadius: "var(--segment-inner-radius)",
-                            border: isSel ? "1px solid var(--selection-frame)" : "1px solid rgba(255, 255, 255, 0.06)",
-                            cursor: "pointer",
-                            background: isSel ? "rgba(var(--accent-rgb, 127, 199, 255), 0.16)" : "transparent",
-                            color: isSel ? "var(--text-primary)" : "var(--text-secondary)",
-                            boxShadow: isSel
-                              ? "var(--selection-shadow)"
-                              : "none",
-                            transition: "background-color var(--t-fast) var(--ease-smooth), border-color var(--t-fast) var(--ease-smooth), color var(--t-fast) var(--ease-smooth), box-shadow var(--t-fast) var(--ease-smooth)",
-                          }}
-                          >
-                          <span style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                ambientSettings={ambientSettings}
+                updateAmbient={updateAmbient}
+              />
 
-                  {/* Настройка радиуса размытия (только для режима blur) */}
-                  {ambientSettings.mode === "blur" && (() => {
-                    const bMin = 5;
-                    const bMax = 150;
-                    const bDef = 100;
-                    const bVal = ambientSettings.blur_radius;
-                    const bPct = Math.round(((bVal - bMin) / (bMax - bMin)) * 100);
-                    const isDefault = bVal === bDef;
-                    return (
-                      <div className="option-card" style={{ ...optionCardStyle, flexDirection: "row", alignItems: "center", padding: "10px 14px", gap: 14 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexShrink: 0, lineHeight: 1 }}>
-                          <SettingsIcon><Sparkles size={15} className="t-accent" /></SettingsIcon>
-                          <span style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--text-primary)", lineHeight: 1, whiteSpace: "nowrap" }}>
-                            {dict.settings.appearance.ambientLight.blurRadius}
-                          </span>
-                        </div>
-                        <div style={{ flex: 1, display: "flex", alignItems: "center", minWidth: 0, height: 20 }}>
-                          <input
-                            type="range"
-                            min={bMin}
-                            max={bMax}
-                            step={5}
-                            value={bVal}
-                            onChange={(e) => updateAmbient({ blur_radius: parseInt(e.target.value, 10) }, false)}
-                            className="ui-premium-slider"
-                            style={{
-                              "--track-fill": `linear-gradient(to right, var(--accent) 0%, var(--accent) ${bPct}%, rgba(255, 255, 255, 0.12) ${bPct}%, rgba(255, 255, 255, 0.12) 100%)`,
-                            } as React.CSSProperties}
-                            aria-label={dict.settings.appearance.ambientRadiusAria}
-                          />
-                        </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", flexShrink: 0, lineHeight: 1 }}>
-                          <span style={{ fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--accent-text)", minWidth: 44, textAlign: "left", fontVariantNumeric: "tabular-nums", lineHeight: 1 }}>
-                            {bVal} px
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => updateAmbient({ blur_radius: bDef }, true)}
-                            className="ui-reset-btn"
-                            data-reset-hidden={isDefault}
-                            disabled={isDefault}
-                            tabIndex={isDefault ? -1 : 0}
-                            aria-label={dict.settings.appearance.colorScheme.resetTheme}
-                          >
-                            <RotateCcw size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-
-                </div>
-              </AccordionSection>
             </div>
     </>
   );

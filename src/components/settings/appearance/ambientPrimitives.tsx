@@ -1,4 +1,7 @@
 import { useState, useRef, memo, useCallback } from "react";
+import { RotateCcw } from "lucide-react";
+import { optionCardStyle } from "../components/optionCardStyles";
+import { SettingsIcon } from "../components/SettingsIcon";
 
 export interface VerticalSliderProps {
   value: number;
@@ -181,6 +184,82 @@ export const VerticalSlider = memo(function VerticalSlider({
             : "transform var(--t-spring, 0.25s) var(--ease-spring-bounce, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow var(--t-fast, 0.15s) var(--ease-smooth, ease), height 0.08s ease",
         }}
       />
+    </div>
+  );
+});
+
+export interface AmbientTuneRowProps {
+  icon: React.ReactNode;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  def: number;
+  unit: string;
+  resetTitle: string;
+  ariaLabel: string;
+  onChange: (v: number) => void;
+  onReset: () => void;
+}
+
+/** Горизонтальный ряд настройки подсветки: иконка + слайдер + значение + условный сброс. */
+export const AmbientTuneRow = memo(function AmbientTuneRow({
+  icon,
+  label,
+  value,
+  min,
+  max,
+  step,
+  def,
+  unit,
+  resetTitle,
+  ariaLabel,
+  onChange,
+  onReset,
+}: AmbientTuneRowProps) {
+  const pct = Math.round(((value - min) / (max - min)) * 100);
+  const isDefault = value === def;
+  return (
+    <div className="option-card" style={{ ...optionCardStyle, flexDirection: "row", alignItems: "center", padding: "10px 14px", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexShrink: 0, lineHeight: 1 }}>
+        <SettingsIcon>{icon}</SettingsIcon>
+        <span style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--text-primary)", lineHeight: 1, whiteSpace: "nowrap" }}>
+          {label}
+        </span>
+      </div>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", minWidth: 0, height: 20 }}>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="ui-premium-slider"
+          style={{
+            "--track-fill": `linear-gradient(to right, var(--accent) 0%, var(--accent) ${pct}%, rgba(255, 255, 255, 0.12) ${pct}%, rgba(255, 255, 255, 0.12) 100%)`,
+          } as React.CSSProperties}
+          aria-label={ariaLabel}
+        />
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", flexShrink: 0, lineHeight: 1 }}>
+        <span style={{ fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--accent-text)", minWidth: 44, textAlign: "left", fontVariantNumeric: "tabular-nums", lineHeight: 1 }}>
+          {value} {unit}
+        </span>
+        <button
+          type="button"
+          onClick={onReset}
+          className="ui-reset-btn"
+          data-reset-hidden={isDefault}
+          disabled={isDefault}
+          title={resetTitle}
+          aria-label={resetTitle}
+          tabIndex={isDefault ? -1 : 0}
+        >
+          <RotateCcw size={16} />
+        </button>
+      </div>
     </div>
   );
 });

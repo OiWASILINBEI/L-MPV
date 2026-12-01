@@ -9,8 +9,11 @@ import { showOsd } from "../../hooks/useOsd";
 import { AnimatePresence } from "motion/react";
 import { MotionSurface } from "../motion/MotionSurface";
 import { getActiveUiScale } from "../../theme/tokens";
-import { X, Search, Play, Clapperboard, RotateCw, CheckCircle2, GripVertical } from "lucide-react";
+import { X, Search, Clapperboard, GripVertical } from "lucide-react";
 import { PinMorphIcon } from "./controls/PinMorphIcon";
+import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
+import { PlayingEqualizerBars } from "../common/PlayingEqualizerBars";
+import { WatchedCheckIcon } from "../common/WatchedCheckIcon";
 import { EmptyState } from "../settings/components/SettingBlocks";
 import { ExplorerPanel } from "./ExplorerPanel";
 import { SavedPlaylistPanel } from "./SavedPlaylistPanel";
@@ -34,6 +37,7 @@ interface WatchProgressInfo {
 interface PlaylistItemRowProps {
   item: PlaylistItem;
   isCurrent: boolean;
+  isPlaying?: boolean;
   onPlay: (index: number) => void;
   itemRef?: (el: HTMLButtonElement | null) => void;
   /** Процент просмотра от 0 до 100. 0 = неизвестно или не смотрелся. */
@@ -49,6 +53,7 @@ interface PlaylistItemRowProps {
 const PlaylistItemRow = React.memo(function PlaylistItemRow({
   item,
   isCurrent,
+  isPlaying = false,
   onPlay,
   itemRef,
   watchProgress = 0,
@@ -71,9 +76,9 @@ const PlaylistItemRow = React.memo(function PlaylistItemRow({
       <div className="playlist-item__num">{item.index + 1}</div>
       <div className="playlist-item__icon">
         {isCurrent ? (
-          <Play size={14} fill="currentColor" />
+          <PlayingEqualizerBars playing={isPlaying} size={14} />
         ) : isWatched ? (
-          <CheckCircle2 size={14} className="playlist-item__watched-icon" />
+          <WatchedCheckIcon size={15} className="playlist-item__watched-icon" />
         ) : (
           <Clapperboard size={14} />
         )}
@@ -138,6 +143,7 @@ export function PlaylistDrawer() {
 
   const isCapsule = controlBarStyle === "capsule";
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [drawerWidth, setDrawerWidth] = useState<number>(getInitialPlaylistWidth);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -286,6 +292,7 @@ export function PlaylistDrawer() {
 
   const handleRefresh = useCallback(async () => {
     if (isRefreshing) return;
+    setRefreshTrigger((prev) => prev + 1);
     setIsRefreshing(true);
     try {
       await invoke("reload_folder_playlist");
@@ -512,11 +519,15 @@ export function PlaylistDrawer() {
                 type="button"
                 hidden={activeTab !== "playlist" || savedSource}
                 disabled={activeTab !== "playlist" || savedSource}
-                className={`playlist-drawer__action-btn playlist-drawer__refresh ${isRefreshing ? "playlist-drawer__action-btn--spinning" : ""}`}
+                className="playlist-drawer__action-btn playlist-drawer__refresh"
                 onClick={handleRefresh}
                 aria-label={dict.playlist.refresh}
-                >
-                <RotateCw size={15} />
+              >
+                <RefreshMorphIcon
+                  size={15}
+                  spinning={isRefreshing}
+                  triggerKey={refreshTrigger}
+                />
               </button>
               {pinnedPanel.pinned && <button id="navigation-panel-drag" type="button" className="playlist-drawer__action-btn navigation-panel__grip"
                 aria-label={dict.playlist.movePanel} title={dict.playlist.movePanel}
@@ -595,6 +606,7 @@ export function PlaylistDrawer() {
                   }
                 />
               ) : (() => {
+                const isPlaying = !mediaInfo?.paused;
                 // Маленькие списки рендерим целиком без оверхеда
                 if (filteredPlaylist.length <= 80) {
                   return filteredPlaylist.map((item) => {
@@ -605,6 +617,7 @@ export function PlaylistDrawer() {
                         key={item.index}
                         item={item}
                         isCurrent={item.current}
+                        isPlaying={item.current ? isPlaying : false}
                         onPlay={handlePlayItem}
                         itemRef={item.current ? (el) => { currentItemElRef.current = el; } : undefined}
                         watchProgress={itemProgress}
@@ -627,6 +640,7 @@ export function PlaylistDrawer() {
                           key={item.index}
                           item={item}
                           isCurrent={item.current}
+                          isPlaying={item.current ? isPlaying : false}
                           onPlay={handlePlayItem}
                           itemRef={item.current ? (el) => { currentItemElRef.current = el; } : undefined}
                           watchProgress={itemProgress}

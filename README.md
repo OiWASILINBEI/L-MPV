@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-2.8.0-blueviolet?style=for-the-badge" alt="Version 2.8.0">
+  <img src="https://img.shields.io/badge/Version-2.8.1-blueviolet?style=for-the-badge" alt="Version 2.8.1">
   <a href="https://github.com/Menely/L-MPV/releases"><img src="https://img.shields.io/github/downloads/Menely/L-MPV/total?style=for-the-badge&logo=github&logoColor=white&label=Downloads" alt="Downloads"></a>
   <a href="https://t.me/+_ngzHkrUNZs5YzQ6"><img src="https://img.shields.io/badge/Telegram-Channel-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Channel"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
@@ -127,7 +127,7 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
     </td>
     <td width="50%" align="center">
       <b>🎨 Customization Suite</b><br>
-      <sub>Accent color themes, 10 audio visualizer palettes</sub><br><br>
+      <sub>Accent color themes, 14 audio visualizer palettes</sub><br><br>
       <a href="./assets/settings-customization-player.png"><img src="./assets/settings-customization-player.png" alt="Customization & Hotkeys" style="border-radius: 8px;"></a>
     </td>
   </tr>
@@ -556,7 +556,7 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
 <details>
 <summary><b>📁 Modular Presets System & Configuration Files</b></summary>
 
-- **Five built-in styles:** Classic L-MPV (graphite / sky blue), Twilight Iris (indigo / pink), Midnight Cinema (OLED / amber), Quiet Titanium (titanium / silver) and Forest Jade (forest sage / mint). Each sets the theme, accent, toolbar style, font, corner radius, opacity and effects. The heatmap is disabled in all five.
+- **Ten built-in styles:** Classic L-MPV, Crystal Glass (pure untinted Liquid Glass), Night Cinema (deep OLED), Silent Titanium, Neon Tokyo (Cyberpunk heatmap + live spectrum), Aurora Prism (max-dispersion Liquid Glass), Velvet Amethyst (plasma Blob visualizer), Obsidian Studio (JetBrains Mono, Thermal blocks), Espresso Lounge (deep 130 px Blur), and Solar Horizon. Each sets the theme, accent, toolbar style, font, corner radius, opacity and effects; six of them ship with the timeline heatmap enabled.
 - **Individual Preset Files (`config/presets/<name>.json`):** Every user preset is stored as an independent JSON file in the portable directory, preventing configuration collisions. Easily share, copy, and back up presets via Explorer.
 - **Native Export & Import:** Windows Explorer system dialogs (`save` / `open`) to export presets anywhere on your drive or import shared community styles.
 - **Quick Explorer Access:** The "Open Folder" button opens `config/presets/` in Windows Explorer with one click.

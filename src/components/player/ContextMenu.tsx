@@ -590,6 +590,7 @@ export function ContextMenu({
       const labels: Record<AmbientMode, string> = {
         off: dict.settings.cmenuUI.ambientOff,
         blur: dict.settings.cmenuUI.ambientBlur,
+        ambilight: dict.settings.cmenuUI.ambientAmbilight,
       };
       showOsd(dict.settings.cmenuUI.osdAmbient(labels[updated.mode] || updated.mode), { icon: "ambient" });
       window.dispatchEvent(new CustomEvent("l-mpv-ambient-changed", { detail: updated }));

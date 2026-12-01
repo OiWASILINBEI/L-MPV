@@ -6,10 +6,26 @@ use std::sync::{Arc, Mutex};
 #[serde(rename_all = "snake_case")]
 pub enum AmbientMode {
     Blur,
+    Ambilight,
     #[default]
-    // Legacy "color" and unknown modes safely fall back to black bars.
     #[serde(other)]
     Off,
+}
+
+fn default_100() -> u32 {
+    100
+}
+
+fn default_debanding() -> u32 {
+    40
+}
+
+fn default_50() -> u32 {
+    50
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -17,6 +33,29 @@ pub enum AmbientMode {
 pub struct AmbientSettings {
     pub mode: AmbientMode,
     pub blur_radius: u32,
+    pub color: String,
+    #[serde(default = "default_100")]
+    pub brightness: u32,
+    #[serde(default = "default_100")]
+    pub saturation: u32,
+    #[serde(default = "default_100")]
+    pub spread: u32,
+    #[serde(default = "default_100")]
+    pub fade: u32,
+    #[serde(default = "default_debanding")]
+    pub debanding: u32,
+    #[serde(default = "default_50")]
+    pub softness: u32,
+    #[serde(default = "default_true")]
+    pub direction_top: bool,
+    #[serde(default = "default_true")]
+    pub direction_bottom: bool,
+    #[serde(default = "default_true")]
+    pub direction_left: bool,
+    #[serde(default = "default_true")]
+    pub direction_right: bool,
+    #[serde(default = "default_true")]
+    pub hdr_dim: bool,
 }
 
 impl Default for AmbientSettings {
@@ -24,6 +63,18 @@ impl Default for AmbientSettings {
         Self {
             mode: AmbientMode::Off,
             blur_radius: 100,
+            color: "#7fc7ff".to_string(),
+            brightness: 100,
+            saturation: 100,
+            spread: 100,
+            fade: 100,
+            debanding: 40,
+            softness: 50,
+            direction_top: true,
+            direction_bottom: true,
+            direction_left: true,
+            direction_right: true,
+            hdr_dim: true,
         }
     }
 }
@@ -32,6 +83,16 @@ impl AmbientSettings {
     pub fn normalized(&self) -> Self {
         let mut value = self.clone();
         value.blur_radius = value.blur_radius.clamp(5, 150);
+        value.brightness = if value.brightness == 0 {
+            100
+        } else {
+            value.brightness.clamp(20, 150)
+        };
+        value.saturation = value.saturation.clamp(0, 150);
+        value.spread = 100;
+        value.fade = value.fade.clamp(0, 100);
+        value.debanding = value.debanding.clamp(0, 100);
+        value.softness = value.softness.clamp(0, 100);
         value
     }
 
@@ -64,6 +125,15 @@ impl AmbientController {
     }
 
     fn has_bars(mpv: &MpvManager) -> bool {
+        let osd_dim_w = mpv.get_property_double("osd-dimensions/w").unwrap_or(0.0);
+        let osd_dim_h = mpv.get_property_double("osd-dimensions/h").unwrap_or(0.0);
+        if osd_dim_w > 0.0 && osd_dim_h > 0.0 {
+            let mt = mpv.get_property_double("osd-dimensions/mt").unwrap_or(0.0);
+            let mb = mpv.get_property_double("osd-dimensions/mb").unwrap_or(0.0);
+            let ml = mpv.get_property_double("osd-dimensions/ml").unwrap_or(0.0);
+            let mr = mpv.get_property_double("osd-dimensions/mr").unwrap_or(0.0);
+            return mt >= 2.0 || mb >= 2.0 || ml >= 2.0 || mr >= 2.0;
+        }
         let video_width = mpv.get_property_double("video-params/dw").unwrap_or(0.0);
         let video_height = mpv.get_property_double("video-params/dh").unwrap_or(0.0);
         let osd_width = mpv.get_property_double("osd-width").unwrap_or(0.0);
@@ -72,6 +142,15 @@ impl AmbientController {
             return true;
         }
         ((video_width / video_height) - (osd_width / osd_height)).abs() > 0.02
+    }
+
+    /// Синхронизирует подсветку с текущей геометрией полос кадра (авто-включение при зум-ауте и т.п.).
+    pub fn sync_for_layout(&self) -> Result<(), String> {
+        let current = self.get_settings();
+        if current.mode != AmbientMode::Off {
+            self.apply(&current)?;
+        }
+        Ok(())
     }
 
     pub fn apply(&self, settings: &AmbientSettings) -> Result<(), String> {
@@ -84,7 +163,7 @@ impl AmbientController {
         let mut last_guard = self
             .last_applied
             .lock()
-            .map_err(|_| "Ошибка блокировки кэша Blur".to_string())?;
+            .map_err(|_| "Ошибка блокировки кэша Ambient".to_string())?;
         let previous = last_guard.clone();
         let mode_changed = previous
             .as_ref()
@@ -99,13 +178,18 @@ impl AmbientController {
                         .set_property_string("background-color", "#000000")?;
                 }
             }
-            AmbientMode::Blur => {
-                if mode_changed {
+            AmbientMode::Blur | AmbientMode::Ambilight => {
+                let was_blur = previous
+                    .as_ref()
+                    .map(|value| matches!(value.mode, AmbientMode::Blur | AmbientMode::Ambilight))
+                    .unwrap_or(false);
+
+                if !was_blur {
                     self.mpv.set_property_string("border-background", "blur")?;
                 }
                 let radius_changed = previous
                     .as_ref()
-                    .map(|value| mode_changed || value.blur_radius != effective.blur_radius)
+                    .map(|value| !was_blur || value.blur_radius != effective.blur_radius)
                     .unwrap_or(true);
                 if radius_changed {
                     self.mpv.set_property_string(
@@ -120,7 +204,7 @@ impl AmbientController {
         let mut settings_guard = self
             .settings
             .lock()
-            .map_err(|_| "Ошибка блокировки настроек Blur".to_string())?;
+            .map_err(|_| "Ошибка блокировки настроек Ambient".to_string())?;
         *settings_guard = normalized;
         Ok(())
     }
@@ -128,7 +212,8 @@ impl AmbientController {
     pub fn cycle_mode(current: &AmbientMode) -> AmbientMode {
         match current {
             AmbientMode::Off => AmbientMode::Blur,
-            AmbientMode::Blur => AmbientMode::Off,
+            AmbientMode::Blur => AmbientMode::Ambilight,
+            AmbientMode::Ambilight => AmbientMode::Off,
         }
     }
 
@@ -141,20 +226,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_color_settings_fall_back_to_off() {
-        let settings: AmbientSettings = serde_json::from_str(
-            r##"{"mode":"color","blur_radius":42,"color":"#123456","brightness":80,"saturation":120}"##,
-        )
-        .unwrap();
-        assert_eq!(settings.mode, AmbientMode::Off);
-        assert_eq!(settings.blur_radius, 42);
-        let saved = serde_json::to_value(&settings).unwrap();
-        assert!(saved.get("color").is_none());
-        assert!(saved.get("brightness").is_none());
-        assert!(saved.get("saturation").is_none());
-    }
-
-    #[test]
     fn mode_cycle_transitions_cleanly() {
         assert_eq!(
             AmbientController::cycle_mode(&AmbientMode::Off),
@@ -162,6 +233,10 @@ mod tests {
         );
         assert_eq!(
             AmbientController::cycle_mode(&AmbientMode::Blur),
+            AmbientMode::Ambilight
+        );
+        assert_eq!(
+            AmbientController::cycle_mode(&AmbientMode::Ambilight),
             AmbientMode::Off
         );
     }
@@ -170,8 +245,14 @@ mod tests {
     fn settings_are_clamped_properly() {
         let settings = AmbientSettings {
             blur_radius: 999,
+            brightness: 500,
+            saturation: 500,
+            debanding: 999,
             ..AmbientSettings::default()
         }.normalized();
         assert_eq!(settings.blur_radius, 150);
+        assert_eq!(settings.brightness, 150);
+        assert_eq!(settings.saturation, 150);
+        assert_eq!(settings.debanding, 100);
     }
 }

@@ -116,7 +116,40 @@ pub async fn copy_frame_to_clipboard(
 
 // ─── Подсветка полос (Blur / GPU Blur) ─────────
 
-/// Получение текущих настроек подсветки полос (Blur) из оперативной памяти без дискового I/O.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AmbientLayout {
+    pub w: f64,
+    pub h: f64,
+    pub mt: f64,
+    pub mb: f64,
+    pub ml: f64,
+    pub mr: f64,
+    pub is_hdr: bool,
+}
+
+#[tauri::command]
+pub fn get_ambient_layout(state: State<'_, PlayerState>) -> Result<AmbientLayout, String> {
+    let w = state.mpv.get_property_double("osd-dimensions/w").unwrap_or(0.0);
+    let h = state.mpv.get_property_double("osd-dimensions/h").unwrap_or(0.0);
+    let mt = state.mpv.get_property_double("osd-dimensions/mt").unwrap_or(0.0);
+    let mb = state.mpv.get_property_double("osd-dimensions/mb").unwrap_or(0.0);
+    let ml = state.mpv.get_property_double("osd-dimensions/ml").unwrap_or(0.0);
+    let mr = state.mpv.get_property_double("osd-dimensions/mr").unwrap_or(0.0);
+    
+    // Определение HDR: проверка реальной кривой переноса видеопотока (PQ/HLG)
+    let gamma = state.mpv.get_property_string("video-params/gamma").unwrap_or_default();
+    let is_hdr = matches!(
+        gamma.trim().to_ascii_lowercase().as_str(),
+        "pq" | "smpte2084" | "hlg" | "arib-std-b67"
+    );
+                 
+    Ok(AmbientLayout {
+        w, h, mt, mb, ml, mr, is_hdr
+    })
+}
+
+/// Получение текущих настроек подсветки полос (Ambient Light) из оперативной памяти без дискового I/O.
 #[tauri::command]
 pub fn get_ambient_settings(
     state: State<'_, PlayerState>,
@@ -133,6 +166,12 @@ pub fn apply_ambient_preview(
     settings: AmbientSettings,
 ) -> Result<(), String> {
     state.ambient_controller.apply(&settings)
+}
+
+/// Синхронизирует активность GPU-подсветки с текущими отступами полос кадра.
+#[tauri::command]
+pub fn sync_ambient_bars(state: State<'_, PlayerState>) -> Result<(), String> {
+    state.ambient_controller.sync_for_layout()
 }
 
 /// Установка и сохранение настроек подсветки полос (Blur).
@@ -601,5 +640,12 @@ pub fn set_visualizer_active(
     active: bool,
 ) {
     state.audio_capture.set_active(active);
+}
+
+/// Запись диагностического события фронтенда (UI, анимации, визуализатор, ошибки JS)
+/// в общий файл `logs/error.log`.
+#[tauri::command]
+pub fn report_frontend_log(level: String, context: String, message: String) {
+    crate::logging::log_message(&level, &context, &message);
 }
 
