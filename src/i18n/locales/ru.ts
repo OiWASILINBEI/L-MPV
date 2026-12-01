@@ -59,7 +59,7 @@ export const ru: TranslationDict = {
     placeholderHint: "Перетащите файл или нажмите ПКМ → Открыть",
     skipOpeningShortLabel: (sec) => `+${sec}с`,
     speed: "Скорость",
-    speedHint: "Скорость: ЛКМ — переключить, ПКМ — меню выбора, колесо — шаг 0.01x",
+    speedHint: "Скорость: ЛКМ — сбросить на 1x, ПКМ — меню выбора, колесо — шаг 0.01x",
     speedReset: "Сбросить скорость (1.0x)",
   },
 

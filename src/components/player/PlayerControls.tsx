@@ -70,7 +70,6 @@ import {
 import {
   SpeedPopover,
   formatSpeedValue,
-  SPEED_PRESETS,
   SpeedIcon,
   PlayPauseMorphIcon,
   VolumeMorphIcon,
@@ -1027,11 +1026,10 @@ export function PlayerControls({
       if (activePopover === "speed") {
         closePopover();
       }
-      const cur = mediaInfo?.speed ?? 1.0;
-      const next = SPEED_PRESETS.find((s) => s > cur + 0.05) ?? SPEED_PRESETS[0];
-      handleSetSpeed(next);
+      // Левая кнопка мыши мгновенно возвращает нормальную скорость 1x
+      handleSetSpeed(1.0);
     },
-    [activePopover, closePopover, mediaInfo?.speed, handleSetSpeed]
+    [activePopover, closePopover, handleSetSpeed]
   );
 
   const handleSpeedButtonContextMenu = useCallback(
@@ -1085,7 +1083,7 @@ export function PlayerControls({
         onClick={handleSpeedButtonClick}
         onContextMenu={handleSpeedButtonContextMenu}
         onWheel={handleSpeedWheel}
-        title={dict.controls.speedHint || "Скорость: ЛКМ — переключить, ПКМ — меню выбора"}
+        title={dict.controls.speedHint || "Скорость: ЛКМ — сбросить на 1x, ПКМ — меню выбора, колесо — шаг 0.01x"}
         aria-label={`${dict.controls.speed || "Скорость"}: ${formatted}`}
       >
         <SpeedIcon size={16} />

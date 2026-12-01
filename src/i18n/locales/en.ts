@@ -60,7 +60,7 @@ export const en: TranslationDict = {
     placeholderHint: "Drag and drop a file or Right-Click → Open",
     skipOpeningShortLabel: (sec) => `+${sec}s`,
     speed: "Speed",
-    speedHint: "Speed: Left-Click to cycle, Right-Click for menu, scroll wheel for 0.01x steps",
+    speedHint: "Speed: Left-Click to reset to 1x, Right-Click for menu, scroll wheel for 0.01x steps",
     speedReset: "Reset speed (1.0x)",
   },
 
