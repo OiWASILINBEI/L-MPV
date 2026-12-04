@@ -915,6 +915,9 @@ export interface TranslationDict {
       statusUnknown: string;
       mediainfoTitle: string;
       mediainfoDesc: string;
+      ytdlpTitle: string;
+      ytdlpDesc: string;
+      ytdlpInstalledUnknown: string;
       groupCoreTitle: string;
       groupGraphicsTitle: string;
       groupEnvTitle: string;

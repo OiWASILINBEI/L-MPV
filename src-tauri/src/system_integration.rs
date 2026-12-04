@@ -568,6 +568,13 @@ pub struct SystemDiagnosticsInfo {
     /// Путь к файлу mediainfo.dll
     pub mediainfo_path: String,
 
+    /// Версия утилиты yt-dlp
+    pub ytdlp_version: String,
+    /// Доступность yt-dlp.exe на диске или в PATH
+    pub ytdlp_available: bool,
+    /// Путь к файлу yt-dlp.exe
+    pub ytdlp_path: String,
+
     /// Доступность библиотеки-моста aji.dll
     pub aji_available: bool,
     /// Доступность TensorRT-плагина aji_trt.dll
@@ -800,6 +807,61 @@ fn get_ffmpeg_diagnostics(root: &Path) -> (bool, String, String) {
     }
 }
 
+/// Диагностика встроенной утилиты yt-dlp (разбор ссылок на онлайн-видео).
+fn get_ytdlp_diagnostics(root: &Path) -> (bool, String, String) {
+    let candidates = [
+        root.join("config").join("yt-dlp.exe"),
+        root.join("yt-dlp.exe"),
+        root.join("resources").join("yt-dlp.exe"),
+        root.join("src-tauri").join("binaries").join("yt-dlp.exe"),
+        root.join("Portable-L-MPV").join("config").join("yt-dlp.exe"),
+        PathBuf::from("yt-dlp.exe"),
+    ];
+
+    let found_path = candidates.into_iter().find(|p| p.is_file());
+    let (exe_name, resolved_path) = match &found_path {
+        Some(p) => (p.as_os_str(), p.display().to_string()),
+        None => (std::ffi::OsStr::new("yt-dlp.exe"), "yt-dlp.exe (PATH)".to_string()),
+    };
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new(exe_name);
+        cmd.arg("--version");
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        if let Ok(output) = crate::upscale::hardware::run_command_with_timeout(
+            cmd,
+            std::time::Duration::from_secs(3),
+        ) {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                if let Some(line) = text.lines().next() {
+                    return (true, line.trim().to_string(), resolved_path);
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        if let Ok(output) = std::process::Command::new(exe_name).arg("--version").output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                if let Some(line) = text.lines().next() {
+                    return (true, line.trim().to_string(), resolved_path);
+                }
+            }
+        }
+    }
+
+    if found_path.is_some() {
+        (true, "installed_unknown".to_string(), resolved_path)
+    } else {
+        (false, "missing".to_string(), "missing".to_string())
+    }
+}
+
 /// Команда получения полной системной диагностики плеера, компонентов и окружения.
 #[tauri::command]
 pub async fn get_system_diagnostics(
@@ -834,6 +896,8 @@ fn collect_system_diagnostics(
             }
             Err(_) => (false, "missing".to_string(), "missing".to_string()),
         };
+
+    let (ytdlp_available, ytdlp_version, ytdlp_path) = get_ytdlp_diagnostics(&root);
 
     let (
         aji_available,
@@ -870,6 +934,9 @@ fn collect_system_diagnostics(
         mediainfo_version,
         mediainfo_available,
         mediainfo_path,
+        ytdlp_version,
+        ytdlp_available,
+        ytdlp_path,
         aji_available,
         aji_trt_available,
         aji_dml_available,

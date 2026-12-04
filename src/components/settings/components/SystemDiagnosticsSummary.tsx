@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clapperboard,
   Cpu,
+  Download,
   FileSearch,
   Film,
   Globe,
@@ -58,6 +59,10 @@ export function SystemDiagnosticsSummary({
   const installedRuntimes = info ? collectAiRuntimes(info) : [];
   const ffmpegText = formatFfmpegVersion(info, f);
   const libmpvText = formatLibmpvVersion(info, f);
+  const ytdlpText =
+    info?.ytdlp_version === "installed_unknown"
+      ? f.ytdlpInstalledUnknown
+      : info?.ytdlp_version;
 
   return (
     <section
@@ -140,6 +145,16 @@ export function SystemDiagnosticsSummary({
                 <span>
                   {info.mediainfo_available ? formatMediainfoVersion(info) : f.statusMissing}
                 </span>
+              </DiagnosticRow>
+
+              <DiagnosticRow
+                icon={<Download size={14} />}
+                label={f.ytdlpTitle}
+                status={info.ytdlp_available ? "ok" : "bad"}
+                path={info.ytdlp_path}
+                allowOpenFolder
+              >
+                <span>{info.ytdlp_available ? ytdlpText : f.statusMissing}</span>
               </DiagnosticRow>
             </DiagnosticGroupCard>
 

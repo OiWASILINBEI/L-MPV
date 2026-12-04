@@ -19,6 +19,10 @@ export interface SystemDiagnosticsInfo {
   mediainfo_available: boolean;
   mediainfo_path: string;
 
+  ytdlp_version: string;
+  ytdlp_available: boolean;
+  ytdlp_path: string;
+
   aji_available: boolean;
   aji_trt_available: boolean;
   aji_dml_available: boolean;
