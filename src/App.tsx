@@ -1339,12 +1339,16 @@ function App() {
         return;
       }
 
-      // Ctrl+V：剪贴板是 http(s) 链接则直接播放
+      // Ctrl+V：剪贴板是 http(s) 链接。正在播放时排队到末尾，空闲时直接播放。
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyV") {
         navigator.clipboard.readText().then((text) => {
           const url = (text || "").trim();
           if (/^https?:\/\/\S+$/i.test(url)) {
-            invoke("open_file", { path: url, options: null }).catch(() => {});
+            if (hasMediaRef.current) {
+              invoke("enqueue_file", { path: url }).catch(() => {});
+            } else {
+              invoke("open_file", { path: url, options: null }).catch(() => {});
+            }
           }
         }).catch(() => {});
         return;

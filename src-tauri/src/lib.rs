@@ -272,6 +272,7 @@ pub fn run() {
             commands::stop_timeline_storyboard,
             commands::get_timeline_storyboard,
             commands::open_file,
+            commands::enqueue_file,
             commands::browse_media_directory,
             commands::list_saved_playlists,
             commands::save_saved_playlist,

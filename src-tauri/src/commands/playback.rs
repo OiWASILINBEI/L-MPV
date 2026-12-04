@@ -47,6 +47,22 @@ pub fn open_file(
     )
 }
 
+/// 将链接或文件追加到当前播放列表末尾，不打断正在播放的内容。
+#[tauri::command]
+pub fn enqueue_file(
+    app: tauri::AppHandle,
+    state: State<'_, PlayerState>,
+    path: String,
+) -> Result<(), String> {
+    state.mpv.command(&format!(
+        "loadfile \"{}\" append",
+        escape_mpv_path(&path)
+    ))?;
+    use tauri::Emitter;
+    let _ = app.emit("playlist-updated", ());
+    Ok(())
+}
+
 /// Внутренняя функция открытия файла с опциональной отправкой события обновления плейлиста.
 ///
 /// Сохранение истории и resume выполняются до `loadfile`, чтение настроек —

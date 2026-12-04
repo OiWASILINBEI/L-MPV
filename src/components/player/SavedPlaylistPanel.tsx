@@ -7,6 +7,7 @@ import { PlayingEqualizerBars } from "../common/PlayingEqualizerBars";
 import { usePlayerState } from "../../contexts/PlayerStateContext";
 import { useSavedPlaylists } from "../../hooks/useSavedPlaylists";
 import { useTranslation } from "../../i18n/LanguageContext";
+import { localizeSavedPlaylistError } from "../../utils/backendTextZh";
 import { movePlaylistEntry, playlistFileName, samePlaylistFile, savedPlaylistWindow } from "../../utils/savedPlaylists";
 import "../../styles/player/saved-playlists.css";
 import { NavigationPopover } from "./NavigationPopover";
@@ -21,7 +22,7 @@ const MEDIA_EXTENSIONS = ["mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "m2ts
 /** Named lists are a source within Playlist; selecting one never starts playback. */
 export function SavedPlaylistPanel({ active, folderPaths, mediaPath, refreshPlaylist, onFolderRequested, onSourceChange, children }: Props) {
   const isPresent = useIsPresent();
-  const { dict } = useTranslation(); const text = dict.savedPlaylist;
+  const { dict, locale } = useTranslation(); const text = dict.savedPlaylist;
   const { mediaInfo } = usePlayerState();
   const isPlaying = !mediaInfo?.paused;
   const library = useSavedPlaylists(active);
@@ -173,7 +174,7 @@ export function SavedPlaylistPanel({ active, folderPaths, mediaPath, refreshPlay
       <p>{text.deleteConfirm}</p><div><button type="button" data-destructive disabled={blocked} onClick={() => void library.remove(selected.id).then(removed => {if (mounted.current && removed) {setConfirmDelete(false); chooseSource("");}})}>{text.delete}</button>
       <button type="button" onClick={() => setConfirmDelete(false)}>{text.cancel}</button>
     </div></div></NavigationPopover>}
-    {(library.error || dialogError) && <div role="alert" className="saved-playlists__error">{text.error(library.error || dialogError || "")}
+    {(library.error || dialogError) && <div role="alert" className="saved-playlists__error">{text.error(localizeSavedPlaylistError(library.error || dialogError || "", locale) || "")}
       {selected && <button type="button" disabled={blocked} onClick={() => void library.update(selected.id, {})}>{text.retry}</button>}</div>}
     {library.loading && <p className="saved-playlists__status" role="status"><RefreshMorphIcon size={15} spinning />{text.loading}</p>}
     {!library.source ? children : <section className="saved-playlists__body" aria-label={selected?.name || text.source}>
