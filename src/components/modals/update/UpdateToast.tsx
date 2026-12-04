@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { X, AlertCircle } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { RefreshMorphIcon } from "../../common/RefreshMorphIcon";
 import { useSurfaceDismiss } from "../../motion/useSurfaceDismiss";
 import { MotionSurface } from "../../motion/MotionSurface";
@@ -71,6 +72,9 @@ export const UpdateToast: React.FC<UpdateToastProps> = ({
     currentVersion,
     targetVersion
   );
+  const releasePageUrl =
+    updateInfo.release_url?.trim() ||
+    `https://github.com/Menely/L-MPV/releases/tag/v${targetVersion}`;
 
   const isDownloading = updater.phase === "downloading";
   const isReady = updater.phase === "ready" || updater.phase === "restarting";
@@ -190,11 +194,9 @@ export const UpdateToast: React.FC<UpdateToastProps> = ({
       <button
         type="button"
         className="update-toast__btn update-toast__btn--primary"
-        onClick={() =>
-          void updater.startBackgroundUpdate(updater.targetRelease || updateInfo)
-        }
+        onClick={() => openUrl(releasePageUrl).catch(console.error)}
       >
-        {dict.updateModal.toastQuickInstall}
+        {dict.updateModal.openGithub}
       </button>
     </div>
   );

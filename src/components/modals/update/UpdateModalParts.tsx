@@ -1,5 +1,5 @@
 import React from "react";
-import { Download } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { LiquidProgressFill } from "../../common/LiquidProgressFill";
 import { RefreshMorphIcon } from "../../common/RefreshMorphIcon";
 import { formatBytes } from "./updateTypes";
@@ -10,7 +10,6 @@ interface UpdateActionButtonsProps {
   isDowngrade: boolean;
   isDownloading: boolean;
   isReady: boolean;
-  targetVersion: string;
   isCapsule: boolean;
   onPostpone: () => void;
   onInstall: () => void;
@@ -28,7 +27,6 @@ export const UpdateActionButtons: React.FC<UpdateActionButtonsProps> = React.mem
   isDowngrade,
   isDownloading,
   isReady,
-  targetVersion,
   isCapsule,
   onPostpone,
   onInstall,
@@ -95,9 +93,9 @@ export const UpdateActionButtons: React.FC<UpdateActionButtonsProps> = React.mem
           onClick={onInstall}
           className={primaryClass}
         >
-          <Download size={14} />
+          <ExternalLink size={14} />
           <span className="nowrap">
-            {dict.updateModal.updateTo(targetVersion)}
+            {dict.updateModal.openGithub}
           </span>
         </button>
       </>
@@ -111,9 +109,9 @@ export const UpdateActionButtons: React.FC<UpdateActionButtonsProps> = React.mem
         onClick={onInstall}
         className={primaryClass}
       >
-        <Download size={14} />
+        <ExternalLink size={14} />
         <span className="nowrap">
-          {dict.updateModal.rollbackTo(targetVersion)}
+          {dict.updateModal.openGithub}
         </span>
       </button>
     );

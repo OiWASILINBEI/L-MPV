@@ -55,12 +55,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  const [localDownloading, setLocalDownloading] = useState(false);
   const [localProgress, setLocalProgress] = useState(0);
   const [localDownloadedBytes, setLocalDownloadedBytes] = useState(0);
   const [localTotalBytes, setLocalTotalBytes] = useState(0);
   const [localErrorMessage, setLocalErrorMessage] = useState<string | null>(null);
-  const [localDone, setLocalDone] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() =>
     getSavedControlBarStyle()
@@ -91,10 +89,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     ? normalizeVersion(updater.stagedVersion || updater.targetRelease?.latest_version || "")
     : targetVersion;
 
-  const isDownloading = updater ? updater.phase === "downloading" : localDownloading;
+  const isDownloading = updater ? updater.phase === "downloading" : false;
   const isGlobalReady = updater
     ? updater.phase === "ready" || updater.phase === "restarting"
-    : localDone;
+    : false;
   const isReadyForSelected =
     isGlobalReady && stagedVersionClean !== "" && stagedVersionClean === targetVersion;
 
@@ -167,32 +165,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       ? selectedRelease.release_url
       : `https://github.com/Menely/L-MPV/releases/tag/v${targetVersion}`;
 
+  // Обновление больше не скачивается автоматически: открываем страницу релиза,
+  // чтобы пользователь сам решил, как обновляться.
   const handleInstall = async () => {
-    if (updater) {
-      await updater.startBackgroundUpdate(selectedRelease);
-      return;
-    }
-
-    setLocalDownloading(true);
-    setLocalErrorMessage(null);
-    try {
-      await invoke<string>("download_and_stage_update", {
-        tag: selectedRelease.latest_version,
-      });
-      setLocalDownloading(false);
-      setLocalDone(true);
-      setLocalProgress(100);
-    } catch (err: unknown) {
-      console.error("Ошибка загрузки обновления L-MPV:", err);
-      setLocalDownloading(false);
-      setLocalErrorMessage(
-        typeof err === "string"
-          ? err
-          : err instanceof Error
-          ? err.message
-          : dict.updateModal.downloadErrorFallback
-      );
-    }
+    await openUrl(releasePageUrl).catch(console.error);
   };
 
   const handleRestart = async () => {
@@ -273,7 +249,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       isDowngrade={isDowngrade}
       isDownloading={isDownloading}
       isReady={isReadyForSelected}
-      targetVersion={targetVersion}
       isCapsule={isCapsule}
       onPostpone={handlePostpone}
       onInstall={handleInstall}

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Copy, Check } from "lucide-react";
 import { ChevronMorphIcon } from "../../common/ChevronMorphIcon";
+import { CopyCheckMorphIcon } from "../../common/CopyCheckMorphIcon";
 import { MediaInfoProcessedSection, getSectionCategoryKey } from "./mediaInfoTypes";
 import { MediaInfoLang } from "../../../utils/mediaInfoParser";
 
@@ -104,7 +104,7 @@ export const MediaInfoSectionItem: React.FC<MediaInfoSectionItemProps> = React.m
           }
           onClick={() => onCopySection(section.title, section.cleanText)}
         >
-          {isCopied ? <Check size={13} color="var(--success-text)" /> : <Copy size={13} />}
+          <CopyCheckMorphIcon copied={isCopied} size={14} />
         </button>
       </div>
 
@@ -141,7 +141,7 @@ export const MediaInfoSectionItem: React.FC<MediaInfoSectionItemProps> = React.m
                       onCopyRow(row.id, row.value);
                     }}
                   >
-                    {isRowCopied ? <Check size={11} color="var(--success-text)" /> : <Copy size={11} />}
+                    <CopyCheckMorphIcon copied={isRowCopied} size={12} />
                   </button>
                 )}
               </div>

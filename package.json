@@ -8,6 +8,7 @@
   "scripts": {
     "test:motion": "node --test scripts/follow-scroll.test.mjs scripts/motion-presets.test.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/check-patches.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

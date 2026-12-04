@@ -1177,9 +1177,9 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       const d = getDict(getEffectiveLocale());
       if (t) {
         const label = t.title || t.lang || d.controls.trackLabel(t.id);
-        invoke("show_osd", { text: d.osd.audioTrack(label) }).catch(() => {});
+        showOsd(d.osd.audioTrack(label), { icon: "audio" });
       } else if (trackId <= 0) {
-        invoke("show_osd", { text: d.osd.audioTrack(d.controls.subOff) }).catch(() => {});
+        showOsd(d.osd.audioTrack(d.controls.subOff), { icon: "audio" });
       }
       await loadTracks();
       await refreshMediaInfo();
@@ -1198,7 +1198,7 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       });
       await invoke("disable_subtitles");
       const d = getDict(getEffectiveLocale());
-      invoke("show_osd", { text: d.osd.subTrack(d.controls.subOff) }).catch(() => {});
+      showOsd(d.osd.subTrack(d.controls.subOff), { icon: "subtitles" });
       await loadTracks();
     } catch (e) {
       console.error("Ошибка при отключении субтитров", e);
@@ -1221,7 +1221,7 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       if (t) {
         const d = getDict(getEffectiveLocale());
         const label = t.external_filename || t.title || t.lang || d.controls.trackLabel(t.id);
-        invoke("show_osd", { text: d.osd.subTrack(label) }).catch(() => {});
+        showOsd(d.osd.subTrack(label), { icon: "subtitles" });
       }
       await loadTracks();
     } catch (e) {
@@ -1236,8 +1236,6 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
     const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % audioTracks.length;
     const next = audioTracks[nextIdx];
     await selectAudioTrack(next.id);
-    const d = getDict(getEffectiveLocale());
-    showOsd(d.osd.audioTrack(next.title || next.lang || `#${next.id}`), { durationMs: 1400, icon: "audio" });
   }, [tracks, selectAudioTrack]);
 
   const cycleSubTrack = useCallback(async () => {
@@ -1248,13 +1246,9 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
     
     if (nextIdx === subTracks.length) {
       await disableSubtitles();
-      const d = getDict(getEffectiveLocale());
-      showOsd(d.osd.subTrack(d.controls.subOff), { durationMs: 1400, icon: "subtitles" });
     } else {
       const next = subTracks[nextIdx];
       await selectSubTrack(next.id);
-      const d = getDict(getEffectiveLocale());
-      showOsd(d.osd.subTrack(next.external_filename || next.title || next.lang || `#${next.id}`), { durationMs: 1400, icon: "subtitles" });
     }
   }, [tracks, selectSubTrack, disableSubtitles]);
 
