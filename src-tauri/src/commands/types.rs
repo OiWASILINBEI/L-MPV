@@ -38,6 +38,8 @@ pub struct UiSettings {
     #[serde(default)]
     pub glow_intensity: Option<String>,
     #[serde(default)]
+    pub app_icon_variant: Option<String>,
+    #[serde(default)]
     pub ui_opacity: Option<f64>,
     #[serde(default)]
     pub ui_radius_level: Option<String>,
@@ -216,6 +218,15 @@ pub struct AppSettings {
     /// `None` = `"abovenormal"` (повышенный для предотвращения микрофризов и дропов кадров).
     #[serde(default)]
     pub process_priority: Option<String>,
+
+    /// Режим сохранения логов: `"portable"` (в папке плеера), `"appdata"` (в системной папке пользователя), `"custom"` (пользовательский каталог).
+    /// `None` = `"portable"` по умолчанию.
+    #[serde(default)]
+    pub logging_directory_mode: Option<String>,
+
+    /// Пользовательский абсолютный путь к каталогу логов (при `logging_directory_mode == "custom"`).
+    #[serde(default)]
+    pub logging_custom_path: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -246,6 +257,8 @@ impl Default for AppSettings {
             demuxer_cache_mb: None,
             demuxer_cache_secs: None,
             process_priority: None,
+            logging_directory_mode: None,
+            logging_custom_path: None,
         }
     }
 }

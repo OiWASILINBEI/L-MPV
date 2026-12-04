@@ -5,6 +5,7 @@
 
 mod ambient;
 mod app_cache;
+pub mod app_icon;
 mod audio_capture;
 pub mod audio_filter;
 pub mod commands;
@@ -13,7 +14,9 @@ mod liquid_glass;
 pub mod logging;
 mod media_report_cache;
 mod mediainfo;
+pub mod metadata;
 mod mpv_manager;
+pub mod smtc;
 #[cfg(windows)]
 mod process_job;
 mod startup_runtime;
@@ -185,12 +188,10 @@ pub fn run() {
 
     println!("[L-MPV] Директория exe: {:?}", exe_dir);
 
-    // The profile path must be set before WebView2 creation. Heavy native setup
-    // runs in a plugin after single-instance has forwarded any secondary launch.
-    let webview_dir = exe_dir.join("data").join("webview");
-    std::fs::create_dir_all(&webview_dir).ok();
+    // Гарантированный выбор доступного на запись каталога профиля WebView2 (портативный или AppData fallback)
+    let webview_dir = logging::resolve_webview_data_dir(&exe_dir);
 
-    // Полная изоляция WebView2: localStorage, кэш и профиль хранятся строго в папке плеера
+    // Полная изоляция WebView2: localStorage, кэш и профиль хранятся в выбранном каталоге
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &webview_dir);
 
     // Оптимизация рендеринга шрифтов и хинтинга в Chromium WebView2 для экранов Full HD (96 DPI)
@@ -233,6 +234,7 @@ pub fn run() {
                         let _ = window.show();
                         let _ = window.unminimize();
                         let _ = window.set_focus();
+                        app_icon::apply_app_icon_to_window(&window, app_icon::get_saved_app_icon_variant());
                     }
                 }
             } else {
@@ -241,6 +243,7 @@ pub fn run() {
                     let _ = window.show();
                     let _ = window.unminimize();
                     let _ = window.set_focus();
+                    app_icon::apply_app_icon_to_window(&window, app_icon::get_saved_app_icon_variant());
                 }
             }
         }));
@@ -256,6 +259,7 @@ pub fn run() {
         .manage(commands::LiveVideoBitrateService::default())
         .manage(commands::ThumbnailService::default())
         .manage(liquid_glass::LiquidGlass::default())
+        .manage(crate::smtc::SmtcHandle::default())
         .invoke_handler(tauri::generate_handler![
             liquid_glass::configure_liquid_glass,
             // Управление воспроизведением
@@ -410,6 +414,9 @@ pub fn run() {
             commands::get_audio_spectrum,
             commands::set_visualizer_active,
             commands::report_frontend_log,
+            commands::get_logging_status,
+            commands::set_logging_config,
+            commands::open_logs_folder,
             commands::get_media_heatmap_data,
             commands::get_live_video_bitrate,
             commands::cancel_media_heatmap_analysis,
@@ -446,6 +453,14 @@ pub fn run() {
             window_aspect_ratio::set_window_aspect_ratio,
             window_aspect_ratio::reset_window_aspect_ratio,
             window_aspect_ratio::get_window_aspect_ratio,
+            // Метаданные (Lofty) и Windows SMTC
+            commands::get_media_metadata,
+            commands::update_smtc_track,
+            commands::update_smtc_playback,
+            commands::clear_smtc,
+            // Иконка приложения
+            app_icon::set_app_icon_variant,
+            app_icon::sync_window_app_icon,
         ])
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -464,16 +479,32 @@ pub fn run() {
                         }
                     }
                 } else if window.label() == "main" {
+                    if let Some(smtc_handle) = window.try_state::<crate::smtc::SmtcHandle>() {
+                        if let Ok(mut lock) = smtc_handle.0.lock() {
+                            if let Some(ref mut smtc) = *lock {
+                                let _ = smtc.clear();
+                            }
+                        }
+                    }
                     window.state::<commands::ThumbnailService>().shutdown();
                     window.state::<commands::LiveVideoBitrateService>().shutdown();
                     let state = window.state::<PlayerState>();
                     commands::save_current_playback_position(&state);
                     commands::save_history_to_disk();
                     upscale::shutdown_active_processes();
-                    if let Err(err) = updater::apply_staged_update_on_exit() {
-                        let msg = format!("Ошибка отложенного применения обновления при выходе: {err}");
-                        eprintln!("[L-MPV] {msg}");
-                        logging::log_error("updater", &msg);
+                    let staged_applied = match updater::apply_staged_update_on_exit() {
+                        Ok(applied) => applied,
+                        Err(err) => {
+                            let msg = format!("Ошибка отложенного применения обновления при выходе: {err}");
+                            eprintln!("[L-MPV] {msg}");
+                            logging::log_error("updater", &msg);
+                            false
+                        }
+                    };
+                    app_icon::cleanup_window_icons();
+                    app_icon::cleanup_stale_exe_icon_backups();
+                    if !staged_applied {
+                        app_icon::apply_pending_exe_icon_on_exit();
                     }
                     // Закрытие главного окна плеера обязано полностью завершать процесс приложения
                     window.app_handle().exit(0);
@@ -485,6 +516,7 @@ pub fn run() {
             _ => {}
         })
         .setup(move |app| {
+            app_icon::cleanup_stale_exe_icon_backups();
             let window = app.get_webview_window("main").unwrap();
             let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
                 width: 1280.0,
@@ -493,13 +525,9 @@ pub fn run() {
 
             // Явно устанавливаем иконку главного окна до привязки mpv и до показа окна,
             // чтобы Windows Shell гарантированно получил HICON без гонки с D3D11/WebView2.
-            if let Some(icon) = app.default_window_icon().cloned() {
-                if let Err(err) = window.set_icon(icon) {
-                    let msg = format!("Не удалось установить иконку главного окна: {err}");
-                    eprintln!("[L-MPV] {msg}");
-                    logging::log_warn("window-icon", &msg);
-                }
-            }
+            let initial_icon_variant = app_icon::get_saved_app_icon_variant();
+            app_icon::apply_app_icon_to_window(&window, initial_icon_variant);
+            app_icon::sync_icon_assets_on_startup(initial_icon_variant);
 
 
             #[cfg(target_os = "windows")]
@@ -545,6 +573,19 @@ pub fn run() {
                     logging::log_warn("ambient-blur", &msg);
                 } else {
                     println!("[L-MPV] Режим Blur инициализирован: {:?}", saved_ambient.mode);
+                }
+
+                // Инициализация Windows System Media Transport Controls (SMTC)
+                let smtc_handle = app.state::<crate::smtc::SmtcHandle>();
+                match crate::smtc::SmtcService::new(hwnd_value, app.handle().clone()) {
+                    Ok(smtc) => {
+                        if let Ok(mut lock) = smtc_handle.0.lock() {
+                            *lock = Some(smtc);
+                        }
+                    }
+                    Err(err) => {
+                        logging::log_error("smtc-init", &format!("Не удалось инициализировать SMTC: {err}"));
+                    }
                 }
             }
 
@@ -618,7 +659,10 @@ pub fn run() {
                 let state = app_handle.state::<PlayerState>();
                 commands::save_current_playback_position(&state);
                 commands::save_history_to_disk();
-                let _ = updater::apply_staged_update_on_exit();
+                let staged_applied = updater::apply_staged_update_on_exit().unwrap_or(false);
+                if !staged_applied {
+                    app_icon::apply_pending_exe_icon_on_exit();
+                }
             }
         });
 }

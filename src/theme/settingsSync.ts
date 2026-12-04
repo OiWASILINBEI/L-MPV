@@ -26,6 +26,11 @@ import {
   type GlowIntensity,
 } from "./colors";
 import {
+  getExplicitSavedAppIcon,
+  saveAppIcon,
+  type AppIconVariantId,
+} from "./appIcons";
+import {
   getSavedUiRadius,
   saveUiRadius,
   getSavedUiScale,
@@ -112,6 +117,7 @@ export interface UiSettings {
   ui_font?: string;
   accent_color?: string;
   glow_intensity?: string;
+  app_icon_variant?: string;
   ui_opacity?: number;
   ui_radius_level?: string;
   ui_radius_value?: number;
@@ -286,6 +292,7 @@ export function collectCurrentUiSettings(): UiSettings {
     ui_font: getSavedUiFont(),
     accent_color: localStorage.getItem("l-mpv-accent-color") || "#7fc7ff",
     glow_intensity: getGlowIntensity(),
+    app_icon_variant: getExplicitSavedAppIcon(),
     ui_opacity: getSavedUiOpacity(),
     ui_radius_level: uiRadius.level,
     ui_radius_value: uiRadius.value,
@@ -418,6 +425,10 @@ function applyUiSettingsSnapshot(ui: UiSettings): boolean {
   }
   if (ui.glow_intensity && ["off", "soft", "medium", "intense"].includes(ui.glow_intensity)) {
     saveGlowIntensity(ui.glow_intensity as GlowIntensity);
+    restored = true;
+  }
+  if (ui.app_icon_variant) {
+    saveAppIcon(ui.app_icon_variant as AppIconVariantId, false);
     restored = true;
   }
   if (typeof ui.ui_opacity === "number") {
@@ -603,6 +614,9 @@ export async function hydrateUiSettingsFromDisk(): Promise<void> {
     isApplyingHydration = true;
     try {
       if (ui) restored = applyUiSettingsSnapshot(ui);
+      if (ui?.app_icon_variant) {
+        void invoke("sync_window_app_icon").catch(() => {});
+      }
     } finally {
       isApplyingHydration = false;
     }
@@ -666,6 +680,9 @@ export async function hydrateUiSettingsFromDisk(): Promise<void> {
  * Гарантирует сохранение настроек и кастомных горячих клавиш перед выгрузкой окна.
  */
 export function flushUiSettingsNow(): void {
+  if (isHydrating || hydrationBlocked) {
+    return;
+  }
   if (syncDebounceTimer !== null) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;

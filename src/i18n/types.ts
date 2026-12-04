@@ -496,8 +496,38 @@ export interface TranslationDict {
       timeFormat: string;
       resetElapsedTotal: string;
       animationsSection: string;
-      animationsDesc1: string;
-      animationsDesc2: string;
+      animationsOn: string;
+      animationsOff: string;
+      resetAnimations: string;
+      appIcon: {
+        sectionTitle: string;
+        paletteLabel: string;
+        resetTitle: string;
+        gradientsGroup: string;
+        solidsGroup: string;
+        variants: {
+          aqua: string;
+          arctic: string;
+          amethyst: string;
+          sunset: string;
+          emerald: string;
+          lime: string;
+          sakura: string;
+          gold: string;
+          pearl: string;
+          monochrome: string;
+          solid_white: string;
+          solid_gray: string;
+          solid_blue: string;
+          solid_cyan: string;
+          solid_green: string;
+          solid_yellow: string;
+          solid_orange: string;
+          solid_red: string;
+          solid_pink: string;
+          solid_purple: string;
+        };
+      };
       visibilitySection: string;
       visSeekButtons: string;
       visRepeat: string;
@@ -940,6 +970,26 @@ export interface TranslationDict {
       logFilterError: string;
       btnClearLog: string;
       btnOpenCacheFolder: string;
+    };
+    logging: {
+      title: string;
+      desc: string;
+      modePortable: string;
+      modePortableDesc: string;
+      modeAppdata: string;
+      modeAppdataDesc: string;
+      modeCustom: string;
+      modeCustomDesc: string;
+      btnBrowse: string;
+      pickFolderTitle: string;
+      currentActiveDir: string;
+      statusActiveOk: string;
+      statusFallbackWarning: string;
+      reasonLabel: string;
+      actionLabel: string;
+      btnOpenLogsFolder: string;
+      btnRefreshStatus: string;
+      fallbackNotice: string;
     };
     contextMenuConfig: {
       cmenuConfigTitle: string;
