@@ -155,7 +155,7 @@ export const zh: TranslationDict = {
       upscaling: "超分",
       hotkeys: "快捷键",
       system: "系统",
-      integration: "集成",
+      integration: "系统",
     },
     general: {
       // 截图
