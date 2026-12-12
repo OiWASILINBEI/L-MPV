@@ -2,25 +2,26 @@ import React from "react";
 import { Check, X } from "lucide-react";
 import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
 import { DownloadProgressPayload } from "./types";
+import { describeDownloadStage } from "./downloadStage";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { LiquidProgressFill } from "../common/LiquidProgressFill";
 import { localizeBackendText } from "../../utils/backendTextZh";
 
 export interface EngineDownloadProgressProps {
-  /** Текущий объект состояния скачивания с бэкенда. */
+  /** Current download state object from the backend. */
   downloadProgress: DownloadProgressPayload | null;
-  /** Текстовое описание текущей стадии загрузки. */
+  /** Text description of the current download stage. */
   downloadProgressText: string | null;
-  /** Вычисленный процент выполнения (0..100). */
+  /** Computed completion percentage (0..100). */
   activePercent: number;
-  /** Признак успешного завершения скачивания. */
+  /** Flag indicating successful download completion. */
   isFinished: boolean;
-  /** Признак ошибки во время скачивания. */
+  /** Flag indicating an error during download. */
   isError: boolean;
 }
 
 /**
- * Карточка прогресса скачивания и распаковки библиотек инференса (DirectML / TensorRT).
+ * Progress card for downloading and extracting inference libraries (DirectML / TensorRT).
  */
 export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = React.memo(({
   downloadProgress,
@@ -31,9 +32,15 @@ export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = Rea
 }) => {
   const { dict, locale } = useTranslation();
 
-  const isExtracting =
-    downloadProgress?.stage?.includes("Распаковка") ||
-    downloadProgress?.stage?.toLowerCase().includes("extract");
+  const step = downloadProgress?.step;
+  const isExtracting = step
+    ? step.action === "extract"
+    : downloadProgress?.stage?.includes("Распаковка") ||
+      downloadProgress?.stage?.toLowerCase().includes("extract");
+  const stageText = describeDownloadStage(
+    downloadProgress,
+    dict.settings.upscaling.downloadStage,
+  );
 
   return (
     <div
@@ -105,7 +112,7 @@ export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = Rea
               fontWeight: isFinished ? 600 : 500,
             }}
           >
-            {localizeBackendText(downloadProgress?.stage, locale) ||
+            {localizeBackendText(stageText, locale) ||
               localizeBackendText(downloadProgressText, locale) ||
               dict.settings.upscaling.downloadingLibs}
           </span>
@@ -162,7 +169,7 @@ export const EngineDownloadProgress: React.FC<EngineDownloadProgressProps> = Rea
         </div>
       </div>
 
-      {/* Жидкий трек прогресс-бара (при ошибке не отображается) */}
+      {/* Liquid progress bar track (hidden on error) */}
       {!isError && (
         <div
           className="update-modal__progress-track"

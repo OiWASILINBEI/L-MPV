@@ -3,7 +3,7 @@ import { getActiveUiScale } from "../../../theme/tokens";
 import { ContextMenuDragPreview } from "../components/ContextMenuDragPreview";
 import { SettingsIcon } from "../components/SettingsIcon";
 import { useTranslation } from "../../../i18n/LanguageContext";
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { memo, useState, useCallback, useMemo, useEffect, useRef } from "react";
 import {
   DndContext,
   closestCenter,
@@ -30,7 +30,6 @@ import {
 import {
   Plus,
   RotateCcw,
-  MousePointerClick,
   ChevronRight,
   Check,
   SlidersHorizontal,
@@ -56,7 +55,7 @@ import {
 
 let uniqueKeyCounter = 0;
 
-/** Генерирует стабильный уникальный ключ для записи раскладки. */
+/** Generates a stable unique key for a layout entry. */
 function generateStableKey(entry: LayoutEntry): string {
   if (entry.type === "item") {
     return `item-${entry.id}`;
@@ -78,10 +77,10 @@ function attachKeys(layout: LayoutEntry[]): KeyedEntry[] {
 }
 
 /**
- * Вспомогательный компонент синхронизации скролла с @dnd-kit.
- * Подключает слушатель scroll ТОЛЬКО во время активного перетаскивания (isDragging).
- * Вызывает measureDroppableContainers([]) на каждом кадре скролла (через requestAnimationFrame),
- * благодаря чему внутренние кэши dnd-kit мгновенно обновляются во время авто-скролла.
+ * Helper component synchronizing scroll with @dnd-kit.
+ * Attaches scroll listener ONLY during active dragging (isDragging).
+ * Calls measureDroppableContainers([]) on every scroll frame (via requestAnimationFrame)
+ * so dnd-kit internal caches update immediately during auto-scroll.
  */
 function ScrollSync({
   containerRef,
@@ -122,14 +121,13 @@ function ScrollSync({
   return null;
 }
 
-// ─── Основной компонент конфигуратора ───────────────────────────────────────
+// ─── Main Configurator Component ──────────────────────────────────────────────
 
-export function ContextMenuSettingsTab() {
+export const ContextMenuSettingsTab = memo(function ContextMenuSettingsTab() {
   const { dict } = useTranslation();
   const [entries, setEntries] = useState<KeyedEntry[]>(() =>
     attachKeys(getSavedLayout()),
   );
-  const [saved, setSaved] = useState(true);
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
   const dragScaleRef = useRef(1);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -142,18 +140,17 @@ export function ContextMenuSettingsTab() {
     setEntries(next);
     isSelfUpdateRef.current = true;
     saveLayout(next.map((entry) => entry.entry));
-    setSaved(true);
   }, []);
 
-  // Синхронизация раскладки при фоновой загрузке из файла config/context_menu.json
+  // Sync layout when loaded in background from config/context_menu.json
   useEffect(() => {
     const handleLayoutChanged = () => {
-      // Игнорируем события, инициированные действиями самой этой вкладки
+      // Ignore events triggered by this tab's own actions
       if (isSelfUpdateRef.current) {
         isSelfUpdateRef.current = false;
         return;
       }
-      const currentEntriesJson = JSON.stringify(entries.map((e) => e.entry));
+      const currentEntriesJson = JSON.stringify(entriesRef.current.map((e) => e.entry));
       const saved = getSavedLayout();
       if (JSON.stringify(saved) !== currentEntriesJson) {
         setEntries(attachKeys(saved));
@@ -163,7 +160,7 @@ export function ContextMenuSettingsTab() {
     return () => {
       window.removeEventListener(LAYOUT_CHANGED_EVENT, handleLayoutChanged);
     };
-  }, [entries]);
+  }, []);
 
   const sensors = useSensors(
     useSensor(MouseSensor, {
@@ -183,16 +180,16 @@ export function ContextMenuSettingsTab() {
   );
 
   /**
-   * Прецизионный 1D-алгоритм определения коллизий для вертикального списка меню.
-   * Использует границы неподвижных слотов dnd-kit с учётом скролла.
-   * Визуальные transform дочерних карточек не участвуют в измерениях.
-   * Исключает рассинхронизацию между курсором мыши и местом раздвигания пунктов (gap)
-   * даже при непрерывном авто-скроллинге контейнера вверх или вниз.
+   * Precision 1D collision detection algorithm for a vertical menu list.
+   * Uses stationary dnd-kit slot bounds adjusted for scroll offset.
+   * Visual transforms of child cards are excluded from measurements.
+   * Prevents desync between the mouse cursor and the item gap
+   * even during continuous upward or downward container auto-scrolling.
    */
   const collisionDetectionStrategy: CollisionDetection = useCallback((args) => {
     const { droppableContainers, droppableRects, pointerCoordinates } = args;
 
-    // При перетаскивании с клавиатуры координат курсора нет — используем closestCenter
+    // Keyboard dragging has no pointer coordinates — fall back to closestCenter
     if (!pointerCoordinates) {
       return closestCenter(args);
     }
@@ -222,40 +219,40 @@ export function ContextMenuSettingsTab() {
 
       bounds.push({ id: container.id, top, bottom, centerY });
 
-      // Прямое попадание по вертикали курсора внутрь карточки
+      // Direct vertical hit of cursor inside card
       if (pointerY>= top && pointerY <= bottom) {
         exactMatchId = container.id;
       }
 
-      // Если курсор окажется в межэлементном зазоре — расстояние до центра карточки
+      // If cursor is in an inter-item gap — distance to card center
       const distance = Math.abs(centerY - pointerY);
       if (!closestContainer || distance < closestContainer.distance) {
         closestContainer = { id: container.id, distance };
       }
     }
 
-    // 1. Если курсор строго внутри карточки — мгновенное точное попадание
+    // 1. If cursor is strictly inside a card — instant exact hit
     if (exactMatchId) {
       return [{ id: exactMatchId }];
     }
 
     if (bounds.length> 0) {
-      // Сортируем по реальной вертикальной координате на экране
+      // Sort by actual on-screen vertical coordinate
       bounds.sort((a, b) => a.top - b.top);
 
-      // 2. Если курсор выше верхней границы самого верхнего элемента списка
-      // (например, пользователь поднял курсор к заголовку или краю для автоскролла)
+      // 2. If cursor is above the top edge of the topmost list item
+      // (e.g., user moved cursor to header or top edge for auto-scroll)
       if (pointerY < bounds[0].top) {
         return [{ id: bounds[0].id }];
       }
 
-      // 3. Если курсор ниже нижней границы самого последнего элемента списка
+      // 3. If cursor is below the bottom edge of the last list item
       if (pointerY> bounds[bounds.length - 1].bottom) {
         return [{ id: bounds[bounds.length - 1].id }];
       }
     }
 
-    // 4. Если курсор между элементами — выбираем ближайший по вертикали
+    // 4. If cursor is between items — pick the vertically closest one
     if (closestContainer) {
       return [{ id: closestContainer.id }];
     }
@@ -263,7 +260,7 @@ export function ContextMenuSettingsTab() {
     return closestCenter(args);
   }, []);
 
-  /** Набор уже добавленных идентификаторов (вычисление за O(N)). */
+  /** Set of already added entry IDs (O(N) lookup). */
   const addedIds = useMemo(() => {
     const set = new Set<string>();
     for (const item of entries) {
@@ -274,13 +271,13 @@ export function ContextMenuSettingsTab() {
     return set;
   }, [entries]);
 
-  /** Список пунктов, доступных для добавления (правая колонка). */
+  /** List of items available to add (right column). */
   const availableItems = useMemo(
     () => MENU_ITEM_REGISTRY.filter((d) => !addedIds.has(d.id)),
     [addedIds],
   );
 
-  // ── Обработчики перетаскивания ──────────────────────────────────────────
+  // ── Drag handlers ────────────────────────────────────────────────────────
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     dragScaleRef.current = getActiveUiScale();
@@ -304,7 +301,7 @@ export function ContextMenuSettingsTab() {
     }
   }, [commitEntries]);
 
-  // ── Мутации ─────────────────────────────────────────────────────────────
+  // ── Mutations ────────────────────────────────────────────────────────────
 
   const removeEntry = useCallback((key: string) => {
     commitEntries(entriesRef.current.filter((entry) => entry.key !== key));
@@ -340,22 +337,15 @@ export function ContextMenuSettingsTab() {
     commitEntries([...entriesRef.current, newEntry]);
   }, [commitEntries]);
 
-  // ── Сохранение / сброс ──────────────────────────────────────────────────
-
-  const handleSave = useCallback(() => {
-    isSelfUpdateRef.current = true;
-    saveLayout(entries.map((e) => e.entry));
-    setSaved(true);
-  }, [entries]);
+  // ── Reset ────────────────────────────────────────────────────────────────
 
   const handleReset = useCallback(() => {
     isSelfUpdateRef.current = true;
     const layout = resetLayout();
     setEntries(attachKeys(layout));
-    setSaved(true);
   }, []);
 
-  // ── Данные для DragOverlay ───────────────────────────────────────────────
+  // ── Data for DragOverlay ─────────────────────────────────────────────────
 
   const activeEntry = activeId
     ? entries.find((e) => String(e.key) === String(activeId))
@@ -370,35 +360,9 @@ export function ContextMenuSettingsTab() {
 
   return (
     <div className="cmenu-editor">
-      {/* ── Шапка с кнопками управления ── */}
-      <div className="cmenu-editor__header">
-        <span className="cmenu-editor__title">
-          <SettingsIcon><MousePointerClick size={14} className="t-accent" /></SettingsIcon>
-          {dict.settings.contextMenuConfig.cmenuConfigTitle}
-        </span>
-        <div className="cmenu-editor__actions">
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={handleReset}
-
-            >
-            <RotateCcw size={13} strokeWidth={2.55} /> {dict.settings.contextMenuConfig.btnReset}
-          </button>
-          <button
-            type="button"
-            className={`btn btn--sm ${saved ? "btn--secondary" : "btn--accent"}`}
-            onClick={handleSave}
-            title={dict.settings.contextMenuConfig.btnSaveTitle}
-            >
-            <Check size={13} /> {dict.settings.contextMenuConfig.btnSaved}
-          </button>
-        </div>
-      </div>
-
-      {/* ── Двухколоночная область ── */}
+      {/* ── Two-column area ── */}
       <div className="cmenu-editor__body">
-        {/* Левая колонка — текущее меню */}
+        {/* Left column — current menu */}
         <div className="cmenu-editor__current">
           <div className="cmenu-editor__col-header">
             <SettingsIcon><SlidersHorizontal size={14} className="t-accent" /></SettingsIcon>
@@ -469,17 +433,28 @@ export function ContextMenuSettingsTab() {
               </DragOverlay>, document.body)}
           </DndContext>
 
-          {/* Кнопка добавления разделителя в конец */}
-          <button
-            type="button"
-            className="cmenu-editor__add-divider-btn"
-            onClick={addDividerAtEnd}
+          {/* Footer actions: add divider + reset layout */}
+          <div className="cmenu-editor__footer-actions">
+            <button
+              type="button"
+              className="cmenu-editor__add-divider-btn"
+              onClick={addDividerAtEnd}
             >
-            <Plus size={12} /> {dict.settings.contextMenuConfig.btnAddDivider}
-          </button>
+              <Plus size={12} /> {dict.settings.contextMenuConfig.btnAddDivider}
+            </button>
+            <button
+              type="button"
+              className="cmenu-editor__reset-btn"
+              onClick={handleReset}
+              title={dict.settings.contextMenuConfig.btnReset}
+              aria-label={dict.settings.contextMenuConfig.btnReset}
+            >
+              <RotateCcw size={13} strokeWidth={2.3} />
+            </button>
+          </div>
         </div>
 
-        {/* Правая колонка — доступные пункты */}
+        {/* Right column — available items */}
         <div className="cmenu-editor__available">
           <div className="cmenu-editor__col-header">
             <SettingsIcon><FolderOpen size={14} className="t-accent" /></SettingsIcon>
@@ -523,4 +498,4 @@ export function ContextMenuSettingsTab() {
       </div>
     </div>
   );
-}
+});

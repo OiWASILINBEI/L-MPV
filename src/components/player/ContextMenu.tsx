@@ -12,11 +12,12 @@ import {
   TrackLiquidProgressFill,
 } from "./controls/track-popover/TrackDownloadVisuals";
 import { getCustomHotkeys } from "../../utils/hotkeyUtils";
+import { triggerScreenshotEffect } from "../../utils/screenshotFeedback";
 import {
   type TimeDisplayPosition,
-  getSavedTimePosition,
   saveTimePosition,
 } from "../../utils/timePositionUtils";
+import { useControlBarSettings } from "../../hooks/useControlBarSettings";
 import {
   type RecentFile,
   getRecentFiles,
@@ -24,7 +25,6 @@ import {
 } from "../../utils/recentFilesUtils";
 import {
   type TimeFormatMode,
-  getSavedTimeFormat,
   saveTimeFormat,
 } from "../../utils/timeFormatUtils";
 import {
@@ -60,11 +60,13 @@ import {
 import {
   type MenuItem,
   buildContextMenuItems,
-} from "./contextMenu/contextMenuBuilder";
-import {
   groupMenuItems,
   groupSubmenuChildren,
-} from "./contextMenu/contextMenuGrouping";
+  ContextMenuSubmenu,
+  ContextMenuGroupCard,
+  getMenuIconMotion,
+  useMenuHoverRail,
+} from "./contextMenu/index";
 import {
   loadExternalAudioTrack,
   loadExternalSubtitleTrack,
@@ -72,27 +74,27 @@ import {
 import { formatSpeedValue } from "./controls/SpeedPopover";
 
 interface ContextMenuProps {
-  /** Координата X для отображения меню. */
+  /** X coordinate to display the menu. */
   x: number;
-  /** Координата Y для отображения меню. */
+  /** Y coordinate to display the menu. */
   y: number;
-  /** Обработчик закрытия меню. */
+  /** Handler to close the menu. */
   onClose: () => void;
-  /** Открытие файла. */
+  /** Open file. */
   onOpenFile?: (filePath?: string) => void;
-  /** Открытие модального окна информации о файле. */
+  /** Open file info modal. */
   onShowMediaInfo: () => void;
-  /** Открытие окна детальных свойств MediaInfo. */
+  /** Open detailed MediaInfo properties window. */
   onShowDetailedMediaInfo?: () => void;
-  /** Открытие панели глав. */
+  /** Open chapters panel. */
   onShowChapters: () => void;
-  /** Открытие окна поиска по субтитрам. */
+  /** Open subtitles search modal. */
   onShowSubtitlesSearch?: () => void;
-  /** Открытие модального окна настроек. */
+  /** Open settings modal. */
   onShowSettings: () => void;
 }
 
-/** Вспомогательная функция безопасного получения коэффициента масштабирования интерфейса. */
+/** Helper to safely read the UI scale factor. */
 function getUiScale(): number {
   if (typeof window === "undefined") return 1;
   const zoomStr = getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim();
@@ -101,9 +103,9 @@ function getUiScale(): number {
 }
 
 /**
- * Вычисляет безопасный вертикальный диапазон (в CSS-пикселях с учётом zoom),
- * чтобы контекстное меню и его подменю никогда не перекрывали верхний Titlebar
- * и нижнюю панель управления плеера ни в теме L-MPV, ни в теме Liquid Glass.
+ * Computes a safe vertical range (in CSS pixels accounting for zoom)
+ * so the context menu and its submenus never overlap the top Titlebar
+ * or bottom control bar in either L-MPV or Liquid Glass theme.
  */
 function getSafeVerticalBounds(zoom: number): { minY: number; maxY: number } {
   if (typeof window === "undefined") return { minY: 8, maxY: 800 };
@@ -145,6 +147,7 @@ export function ContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [activeNestedSubmenu, setActiveNestedSubmenu] = useState<string | null>(null);
+  const mainHoverRail = useMenuHoverRail(menuRef, activeSubmenu);
   const closeTimerRef = useRef<number | null>(null);
   const openTimerRef = useRef<number | null>(null);
   const nestedCloseTimerRef = useRef<number | null>(null);
@@ -171,12 +174,17 @@ export function ContextMenu({
   const [frameMode, setFrameMode] = useState<"stretch" | "fit" | "fill">("fit");
   const [repeatMode, setRepeatMode] = useState<0 | 1 | 2>(0);
   const [ambientMode, setAmbientMode] = useState<AmbientMode>("off");
-  const [currentTimePos, setCurrentTimePos] = useState<TimeDisplayPosition>(() => getSavedTimePosition());
-  const [timeFormat, setTimeFormat] = useState<TimeFormatMode>(() => getSavedTimeFormat());
   const [playerTheme, setPlayerThemeState] = useState<PlayerTheme>(() => getPlayerTheme());
-  const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() =>
-    getSavedControlBarStyle(getPlayerTheme()),
-  );
+  const {
+    visibleButtons,
+    setVisibleButtons,
+    timePosition: currentTimePos,
+    setTimePosition: setCurrentTimePos,
+    timeFormat,
+    setTimeFormat,
+    controlBarStyle,
+    setControlBarStyle,
+  } = useControlBarSettings();
   const lastClassicStyleRef = useRef<"modern" | "docked">(
     controlBarStyle === "docked" ? "docked" : "modern",
   );
@@ -188,11 +196,11 @@ export function ContextMenu({
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>(() => getRecentFiles());
   const [menuLayout, setMenuLayout] = useState<LayoutEntry[]>(() => getSavedLayout());
 
-  // Стейты пресетов пользователя
+  // User presets states
   const [userPresets, setUserPresets] = useState<SettingsPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(() => getSavedActivePresetId());
 
-  // Стейты моделей апскейлинга
+  // Upscaling models states
   const [upscaleModels, setUpscaleModels] = useState<ModelFileItem[]>([]);
   const [upscaleMode, setUpscaleMode] = useState<"off" | "ai">(() =>
     (localStorage.getItem("l-mpv-upscale-mode") as "off" | "ai") || "off"
@@ -207,20 +215,10 @@ export function ContextMenu({
     (localStorage.getItem("l-mpv-upscale-backend") as "DirectML" | "TensorRT") || "DirectML"
   );
 
-  // Стейт видимости кнопок нижней панели
-  const [visibleButtons, setVisibleButtons] = useState<Record<string, boolean>>(() => {
-    try {
-      const raw = localStorage.getItem("l-mpv-visible-buttons");
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  // Стейт пользовательских горячих клавиш для динамических шорткатов
+  // User custom hotkeys state for dynamic shortcuts
   const [hotkeys, setHotkeys] = useState<Record<string, string[]>>(() => getCustomHotkeys());
 
-  // Стейт конфигурации тепловой карты (Activity Heatmap)
+  // Activity Heatmap configuration state
   const [heatmapConfig, setHeatmapConfig] = useState<HeatmapConfig>(() => getHeatmapConfig());
 
   useEffect(() => {
@@ -271,7 +269,7 @@ export function ContextMenu({
         });
     };
 
-    // Загрузка пресетов
+    // Load presets
     loadUserPresets()
       .then((presets) => {
         if (isMounted) setUserPresets(presets);
@@ -280,7 +278,7 @@ export function ContextMenu({
         if (isMounted) console.error(err);
       });
 
-    // Загрузка моделей апскейлинга
+    // Load upscaling models
     invoke<UpscaleStatus>("get_upscale_status")
       .then((st) => {
         if (isMounted && st && Array.isArray(st.models)) {
@@ -296,21 +294,13 @@ export function ContextMenu({
       setPlayerThemeState(nextTheme);
       setHotkeys(getCustomHotkeys());
       setHeatmapConfig(getHeatmapConfig());
-      setCurrentTimePos(getSavedTimePosition());
-      setTimeFormat(getSavedTimeFormat());
-      setControlBarStyle(getSavedControlBarStyle(nextTheme));
+      // timePosition/timeFormat/controlBarStyle/visibleButtons sync lives in useControlBarSettings
       setRecentFiles(getRecentFiles());
       setActivePresetId(getSavedActivePresetId());
       setUpscaleMode((localStorage.getItem("l-mpv-upscale-mode") as "off" | "ai") || "off");
       setSelectedModel(localStorage.getItem("l-mpv-upscale-selected-model") || "");
       setSelectedSlot(Number(localStorage.getItem("l-mpv-upscale-slot") || 1001));
       setUpscaleBackend((localStorage.getItem("l-mpv-upscale-backend") as "DirectML" | "TensorRT") || "DirectML");
-      try {
-        const raw = localStorage.getItem("l-mpv-visible-buttons");
-        if (raw) setVisibleButtons(JSON.parse(raw));
-      } catch (e) {
-        console.error(e);
-      }
     };
 
     const handleRecentChanged = () => {
@@ -356,10 +346,10 @@ export function ContextMenu({
     };
   }, []);
 
-  // Позиционирование меню с учётом масштаба интерфейса и границ экрана.
-  // Первый кадр скрыт (visibility), пока useLayoutEffect не замерит реальный
-  // размер: иначе меню сначала рисуется по грубой оценке 220x440, а затем
-  // видимо прыгает в измеренную позицию у краёв экрана.
+  // Menu positioning accounting for UI scale and screen edges.
+  // First frame is hidden (visibility) until useLayoutEffect measures actual
+  // dimensions: otherwise the menu draws first using a rough 220x440 estimate and then
+  // visibly jumps to the measured position near screen edges.
   const [positioned, setPositioned] = useState(false);
   const [menuWidth, setMenuWidth] = useState(220);
   const [adjustedPos, setAdjustedPos] = useState(() => {
@@ -400,8 +390,8 @@ export function ContextMenu({
       prevOriginCoordsRef.current = { x, y };
 
       if (!coordsChanged) {
-        // При смене стиля/темы прямо из меню сохраняем текущее положение окна,
-        // лишь мягко поджимая границы при росте высоты, чтобы меню не «прыгало» из-под курсора
+        // When switching style/theme directly from the menu, keep the current window position,
+        // only gently clamping bounds if height grows so the menu doesn't jump away from the cursor
         setAdjustedPos((prev) => {
           const clampedX = Math.max(8, Math.min(prev.x, cssInnerWidth - cssWidth - 8));
           const clampedY = Math.max(minY, Math.min(prev.y, maxY - cssHeight));
@@ -431,14 +421,14 @@ export function ContextMenu({
     }
   }, [x, y, controlBarStyle]);
 
-  // Инициализация скорости из стейта
+  // Initialize speed from state
   useEffect(() => {
     if (mediaInfo) {
       setCurrentSpeed(mediaInfo.speed || 1.0);
     }
   }, [mediaInfo?.speed]);
 
-  // Активный режим масштабирования кадра в окне (растянуть / вписать / заполнить)
+  // Active frame scaling mode in window (stretch / fit / fill)
   useEffect(() => {
     invoke<string>("get_frame_mode")
       .then((mode) => {
@@ -449,7 +439,7 @@ export function ContextMenu({
       .catch(console.error);
   }, []);
 
-  // Активный режим повтора, чтобы подменю сразу показывало отметку
+  // Active repeat mode so submenu immediately shows check indicator
   useEffect(() => {
     invoke<number>("get_repeat_mode")
       .then((mode) => {
@@ -507,7 +497,7 @@ export function ContextMenu({
     };
   }, [clearSubmenuTimers]);
 
-  // Закрытие по клику вне меню
+  // Close on click outside menu
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -520,7 +510,7 @@ export function ContextMenu({
     };
   }, [handleClose]);
 
-  // ─── Обработчики команд (мемоизированы для стабильности ссылок) ───
+  // ─── Command Handlers (memoized for reference stability) ───
   const handleSelectAudio = useCallback(async (id: number) => {
     await selectAudioTrack(id);
   }, [selectAudioTrack]);
@@ -614,6 +604,7 @@ export function ContextMenu({
   const handleTakeScreenshot = useCallback(async () => {
     try {
       await invoke("take_screenshot");
+      triggerScreenshotEffect("save");
       showOsd(dict.settings.cmenuUI.osdScreenshot, { icon: "screenshot" });
     } catch (e) {
       console.error("Ошибка при сохранении кадра:", e);
@@ -648,7 +639,7 @@ export function ContextMenu({
     setRecentFiles([]);
   }, []);
 
-  // ── Обработчики пресетов ──────────────────────────
+  // ── Preset handlers ─────────────────────────────────
   const handleApplyPreset = useCallback(async (preset: SettingsPreset) => {
     try {
       await applySettingsPreset(preset);
@@ -660,7 +651,7 @@ export function ContextMenu({
     }
   }, [dict.settings.cmenuUI]);
 
-  // ── Обработчики апскейлинга ────────────────────────
+  // ── Upscaling handlers ──────────────────────────────
   const handleSetUpscaleOff = useCallback(async () => {
     const updated: UpscaleSettings = {
       mode: "off",
@@ -702,7 +693,7 @@ export function ContextMenu({
     }
   }, [upscaleBackend, dict.settings.cmenuUI]);
 
-  // ── Обработчик переключения видимости кнопки панели ─
+  // ── Control bar button visibility toggle handler ────
   const handleToggleControlButton = useCallback((buttonId: string, label: string, currentVal: boolean) => {
     const nextVal = !currentVal;
     const updated = { ...visibleButtons, [buttonId]: nextVal };
@@ -715,7 +706,7 @@ export function ContextMenu({
   const audioTracks = useMemo(() => tracks.filter((t) => t.type === "audio"), [tracks]);
   const subTracks = useMemo(() => tracks.filter((t) => t.type === "sub"), [tracks]);
 
-  // ── Обработчики позиционирования времени, формата и стиля панели ──
+  // ── Time placement, format, and bar style handlers ──
   const handleSelectTimePosition = useCallback(
     (pos: TimeDisplayPosition, label: string) => {
       saveTimePosition(pos);
@@ -780,7 +771,7 @@ export function ContextMenu({
     [dict.settings.appearance.interfaceTheme]
   );
 
-  // ── Обработчики тепловой карты (Activity Heatmap) ──
+  // ── Activity Heatmap handlers ───────────────────────
   const handleToggleHeatmap = useCallback(() => {
     const nextState = !heatmapConfig.enabled;
     const updated = saveHeatmapConfig({ enabled: nextState });
@@ -821,7 +812,7 @@ export function ContextMenu({
     [dict.settings.cmenuUI, dict.settings.appearance.heatmap?.styles]
   );
 
-  // ─── Динамическая сборка пунктов меню через модульную фабрику ─────
+  // ─── Dynamic assembly of menu items via modular factory ───────
   const menuItems: MenuItem[] = useMemo(
     () =>
       buildContextMenuItems({
@@ -953,25 +944,42 @@ export function ContextMenu({
 
   useLayoutEffect(() => {
     if (!positioned) return;
-    // Гарантируем, что открытое подменю также не пересекает верхний Titlebar и нижнюю панель управления
-    const submenuEl = menuRef.current?.querySelector<HTMLElement>(".context-menu__submenu");
-    if (submenuEl) {
-      submenuEl.style.transform = "";
+    // Align every open submenu to the active item top by default; when it would clip
+    // below the safe vertical bounds, shift it up to fit and cap height if needed.
+    const submenus = menuRef.current?.querySelectorAll<HTMLElement>(
+      '.context-menu__submenu:not([data-submenu-exiting="true"])'
+    );
+    if (submenus && submenus.length > 0) {
+      submenus.forEach((el) => {
+        el.style.top = "";
+        el.style.maxHeight = "";
+        el.style.overflowY = "";
+      });
       const zoom = getUiScale();
       const { minY, maxY } = getSafeVerticalBounds(zoom);
-      const subRect = submenuEl.getBoundingClientRect();
-      const subTopCss = subRect.top / zoom;
-      const subBottomCss = subRect.bottom / zoom;
-      let shiftY = 0;
-      if (subBottomCss > maxY) {
-        shiftY = maxY - subBottomCss;
-      }
-      if (subTopCss + shiftY < minY) {
-        shiftY = minY - subTopCss;
-      }
-      if (Math.abs(shiftY) > 0.5) {
-        submenuEl.style.transform = `translateY(${Math.round(shiftY)}px)`;
-      }
+      const maxAvailableHeight = Math.max(120, Math.floor(maxY - minY));
+      submenus.forEach((submenuEl) => {
+        const subRect = submenuEl.getBoundingClientRect();
+        const subHeightCss = submenuEl.offsetHeight || (subRect.bottom - subRect.top) / zoom;
+        if (subHeightCss > maxAvailableHeight && !submenuEl.classList.contains("context-menu__submenu--has-nested")) {
+          submenuEl.style.maxHeight = `${maxAvailableHeight}px`;
+          submenuEl.style.overflowY = "auto";
+        }
+        const boundedRect = submenuEl.getBoundingClientRect();
+        const curTopCss = boundedRect.top / zoom;
+        const curHeightCss = submenuEl.offsetHeight || (boundedRect.bottom - boundedRect.top) / zoom;
+        const curBottomCss = curTopCss + curHeightCss;
+        let shiftY = 0;
+        if (curBottomCss > maxY) {
+          shiftY = maxY - curBottomCss;
+        }
+        if (curTopCss + shiftY < minY) {
+          shiftY = minY - curTopCss;
+        }
+        if (Math.abs(shiftY) > 0.5) {
+          submenuEl.style.top = `${-5 + Math.round(shiftY)}px`;
+        }
+      });
     }
     notifyLiquidGlassSync();
     notifyLiquidGlassAnimation(180);
@@ -981,24 +989,24 @@ export function ContextMenu({
         notifyLiquidGlassAnimation(180);
       });
     };
-  }, [positioned, activeSubmenu, playerTheme, controlBarStyle, adjustedPos.x, adjustedPos.y, menuItems.length]);
+  }, [positioned, activeSubmenu, activeNestedSubmenu, playerTheme, controlBarStyle, adjustedPos.x, adjustedPos.y, menuItems]);
 
-  // Проверка близости к правому краю для открытия подменю влево.
-  // Ширина меню — измеренная (а не константа), ширина подменю — оценка 220.
+  // Check proximity to right edge to flip submenu leftward.
+  // Menu width is measured (not a constant), submenu width is estimated at 220.
   const isRightScreenEdge = useMemo(() => {
     if (typeof window === "undefined") return false;
     const zoom = getUiScale();
     return adjustedPos.x + menuWidth + 220 > (window.innerWidth / zoom);
   }, [adjustedPos.x, menuWidth]);
 
-  // Для вложенного подменю третьего уровня: проверяем, поместятся ли оба окна
+  // For a nested third-level submenu: check whether both windows fit
   const isRightScreenEdgeForNested = useMemo(() => {
     if (typeof window === "undefined") return false;
     const zoom = getUiScale();
     return adjustedPos.x + menuWidth + 420 > (window.innerWidth / zoom);
   }, [adjustedPos.x, menuWidth]);
 
-  // Красивая точка роста меню: origin следует за реальным флипом по X/Y
+  // Polished menu growth origin: transform-origin tracks actual X/Y flip
   const menuOrigin = useMemo(() => {
     const zoom = getUiScale();
     const cssX = x / zoom;
@@ -1010,15 +1018,9 @@ export function ContextMenu({
     return `${vertical} ${horizontal}`;
   }, [adjustedPos.x, adjustedPos.y, x, y]);
 
-  const interactiveItemCount = useMemo(
-    () => menuItems.filter((it) => it.type !== "divider" && it.type !== "header").length,
-    [menuItems],
-  );
-
-  // ─── Рендеринг пункта меню ────────────────────────
+  // ─── Render menu item ─────────────────────────────
   const renderItem = useCallback(
-    (item: MenuItem, index: number, depth: number = 0, currentInteractiveCount?: number) => {
-      const activeItemCount = currentInteractiveCount ?? interactiveItemCount;
+    (item: MenuItem, index: number, depth: number = 0) => {
       if (item.type === "divider") {
         return (
           <div
@@ -1122,10 +1124,11 @@ export function ContextMenu({
               }
             }}
             >
-            <button
+              <button
               type="button"
               role={item.indicator === "dot" ? "menuitemradio" : "menuitemcheckbox"}
               aria-checked={Boolean(item.active)}
+              data-menu-hover-target={!item.isDownloading && !item.isDownloadCompleted ? "true" : undefined}
               className={`context-menu__track-btn ${
                 item.active ? "context-menu__track-btn--active" : ""
               } ${
@@ -1185,7 +1188,6 @@ export function ContextMenu({
       if (item.type === "submenu") {
         const isNestedSubmenu = depth > 0;
         const submenuId = item.id || (isNestedSubmenu ? `nested-submenu-${index}` : `submenu-${index}`);
-        const isBottomHalf = index > activeItemCount / 2;
         const isSubmenuOpen = isNestedSubmenu
           ? activeNestedSubmenu === submenuId
           : activeSubmenu === submenuId;
@@ -1284,13 +1286,18 @@ export function ContextMenu({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={isSubmenuOpen}
+              data-menu-hover-target="true"
+              data-submenu-open={isSubmenuOpen ? "true" : undefined}
               className={`context-menu__item ${isSubmenuOpen ? "context-menu__item--submenu-open" : ""} ${
                 item.active ? "context-menu__item--active" : ""
               } ${isLeftPosition ? "context-menu__item--submenu-left" : ""}`}
               onClick={item.action}
               >
               {item.icon && (
-                <span className="context-menu__item-icon">
+                <span
+                  className="context-menu__item-icon"
+                  data-icon-motion={getMenuIconMotion(item.id, item.iconMotion)}
+                >
                   {item.icon}
                 </span>
               )}
@@ -1300,60 +1307,64 @@ export function ContextMenu({
               {item.active && item.indicator === "dot" && (
                 <span className="context-menu__radio-dot" aria-hidden="true" style={{ marginRight: 6 }} />
               )}
-              <ChevronRight size={15} style={{ opacity: 0.5, marginLeft: item.active && item.indicator === "dot" ? 0 : "auto" }} />
+              <ChevronRight
+                size={15}
+                className="context-menu__item-arrow"
+                style={{ opacity: 0.5, marginLeft: item.active && item.indicator === "dot" ? 0 : "auto" }}
+              />
             </button>
 
-            {isSubmenuOpen && item.children && (
-              <div
-                role="menu"
-                aria-label={item.label}
-                className={`context-menu__submenu ${
-                  controlBarStyle === "capsule"
-                    ? "context-menu__submenu--capsule"
-                    : "context-menu__submenu--solid"
-                } ${
-                  item.submenuClassName || ""
-                } ${isLeftPosition ? "context-menu__submenu--left" : ""} ${
-                  isBottomHalf ? "context-menu__submenu--bottom" : ""
-                }`}
-                onMouseEnter={() => {
-                  if (closeTimerRef.current !== null) {
-                    window.clearTimeout(closeTimerRef.current);
-                    closeTimerRef.current = null;
-                  }
-                  if (openTimerRef.current !== null) {
-                    window.clearTimeout(openTimerRef.current);
-                    openTimerRef.current = null;
-                  }
-                  if (nestedCloseTimerRef.current !== null) {
-                    window.clearTimeout(nestedCloseTimerRef.current);
-                    nestedCloseTimerRef.current = null;
-                  }
-                  if (nestedOpenTimerRef.current !== null) {
-                    window.clearTimeout(nestedOpenTimerRef.current);
-                    nestedOpenTimerRef.current = null;
-                  }
-                }}
-                >
-                {controlBarStyle === "capsule"
-                  ? groupSubmenuChildren(item.children).map((group, gi) => (
-                      <div
-                        key={`group-${gi}`}
-                        role="group"
-                        aria-label={group.header}
-                        className="context-menu__group"
-                      >
-                        {group.header && (
-                          <div className="context-menu__group-header" aria-hidden="true">
-                            {group.header}
-                          </div>
-                        )}
-                        {group.items.map((child, ci) => renderItem(child, ci, depth + 1, group.items.length))}
-                      </div>
-                    ))
-                  : item.children.map((child, ci) => renderItem(child, ci, depth + 1, item.children!.length))}
-              </div>
-            )}
+            <ContextMenuSubmenu
+              open={Boolean(isSubmenuOpen && item.children)}
+              submenuKey={submenuId}
+              isLeftPosition={isLeftPosition}
+              ariaLabel={item.label}
+              useHoverRail={controlBarStyle !== "capsule"}
+              openAnchorKey={isNestedSubmenu ? null : activeNestedSubmenu}
+              className={`context-menu__submenu ${
+                controlBarStyle === "capsule"
+                  ? "context-menu__submenu--capsule"
+                  : "context-menu__submenu--solid"
+              } ${
+                item.submenuClassName || ""
+              } ${isLeftPosition ? "context-menu__submenu--left" : ""}`}
+              onMouseEnter={() => {
+                if (closeTimerRef.current !== null) {
+                  window.clearTimeout(closeTimerRef.current);
+                  closeTimerRef.current = null;
+                }
+                if (openTimerRef.current !== null) {
+                  window.clearTimeout(openTimerRef.current);
+                  openTimerRef.current = null;
+                }
+                if (nestedCloseTimerRef.current !== null) {
+                  window.clearTimeout(nestedCloseTimerRef.current);
+                  nestedCloseTimerRef.current = null;
+                }
+                if (nestedOpenTimerRef.current !== null) {
+                  window.clearTimeout(nestedOpenTimerRef.current);
+                  nestedOpenTimerRef.current = null;
+                }
+              }}
+            >
+              {item.children && (controlBarStyle === "capsule"
+                ? groupSubmenuChildren(item.children).map((group, gi) => (
+                    <ContextMenuGroupCard
+                      key={`group-${gi}`}
+                      ariaLabel={group.header}
+                      className="context-menu__group"
+                      openAnchorKey={isNestedSubmenu ? null : activeNestedSubmenu}
+                    >
+                      {group.header && (
+                        <div className="context-menu__group-header" aria-hidden="true">
+                          {group.header}
+                        </div>
+                      )}
+                      {group.items.map((child, ci) => renderItem(child, ci, depth + 1))}
+                    </ContextMenuGroupCard>
+                  ))
+                : item.children.map((child, ci) => renderItem(child, ci, depth + 1)))}
+            </ContextMenuSubmenu>
           </div>
         );
       }
@@ -1362,6 +1373,7 @@ export function ContextMenu({
         <button
           type="button"
           key={`item-${index}`}
+          data-menu-hover-target={!item.disabled ? "true" : undefined}
           role={
             item.active !== undefined
               ? item.indicator === "dot"
@@ -1414,7 +1426,10 @@ export function ContextMenu({
           }}
           >
           {item.icon && (
-            <span className="context-menu__item-icon">
+            <span
+              className="context-menu__item-icon"
+              data-icon-motion={getMenuIconMotion(item.id, item.iconMotion)}
+            >
               {item.icon}
             </span>
           )}
@@ -1436,10 +1451,11 @@ export function ContextMenu({
         </button>
       );
     },
-    [activeSubmenu, activeNestedSubmenu, isRightScreenEdge, isRightScreenEdgeForNested, interactiveItemCount, dict.controls.downloadAudio, controlBarStyle]
+    [activeSubmenu, activeNestedSubmenu, isRightScreenEdge, isRightScreenEdgeForNested, dict.controls.downloadAudio, controlBarStyle]
   );
 
   const isCapsule = controlBarStyle === "capsule";
+  const mainRailActive = !isCapsule && mainHoverRail.hoverEnabled;
   let renderedItemCount = 0;
 
   return (
@@ -1449,21 +1465,26 @@ export function ContextMenu({
       aria-label={dict.controls.contextMenu}
       className={`context-menu ${
         isCapsule ? "context-menu--capsule" : ""
-      } `}
+      }${mainRailActive ? " context-menu__hover-rail-host context-menu__hover-rail-host--active" : ""}`}
       style={{
         left: adjustedPos.x,
         top: adjustedPos.y,
         transformOrigin: menuOrigin,
         visibility: positioned ? "visible" : "hidden",
       }}
+      onPointerMove={mainRailActive ? mainHoverRail.handlePointerMove : undefined}
+      onPointerLeave={mainRailActive ? mainHoverRail.handlePointerLeave : undefined}
       >
+      {mainRailActive && (
+        <span ref={mainHoverRail.railRef} className="context-menu__hover-rail" aria-hidden="true" />
+      )}
       {isCapsule
         ? groupMenuItems(menuItems).map((group, gi) => (
-            <div
+            <ContextMenuGroupCard
               key={`main-group-${gi}`}
-              role="group"
-              aria-label={group.header}
+              ariaLabel={group.header}
               className="context-menu__group context-menu__group--main"
+              openAnchorKey={activeSubmenu}
             >
               {group.header && (
                 <div className="context-menu__group-header" aria-hidden="true">
@@ -1474,7 +1495,7 @@ export function ContextMenu({
                 const itemIdx = renderedItemCount++;
                 return renderItem(item, itemIdx, 0);
               })}
-            </div>
+            </ContextMenuGroupCard>
           ))
         : menuItems.map((item, rawIndex) => {
             if (item.type === "divider" || item.type === "header") {

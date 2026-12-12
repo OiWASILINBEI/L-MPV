@@ -32,9 +32,9 @@ impl Loudness {
         {
             return None;
         }
-        // Защита от межсемпловых и истинных пиков (True Peak).
-        // По стандарту EBU R128 максимальный уровень True Peak составляет -1.0 dBTP.
-        // Даем технический запас 0.05 dB для компенсации округлений в отчете FFmpeg.
+        // Protection against inter-sample and true peaks (True Peak).
+        // Per the EBU R128 standard, maximum True Peak is -1.0 dBTP.
+        // Add a 0.05 dB technical margin to compensate for rounding in FFmpeg's report.
         let peak_limit = MAX_TRUE_PEAK_DBTP - self.true_peak - 0.05;
         Some(
             (TARGET_LUFS - self.integrated)
@@ -237,7 +237,7 @@ impl Ebu128 {
                 }
                 return;
             }
-            // Если applied ещё None, фоновый замер мог уже завершиться и сохранить кэш.
+            // If applied is still None, background measurement may have already finished and cached.
             let Ok(tracks) = mpv.get_tracks_snapshot() else {
                 return;
             };
@@ -312,22 +312,40 @@ impl Ebu128 {
         let stream = track.ff_index;
         let cache_epoch = crate::app_cache::epoch();
         session.job = Some(spawn(async move {
-            if let Ok(Some(loudness)) =
-                tokio::time::timeout(Duration::from_secs(600), measure(&source, stream)).await
-            {
-                let Ok(_cache_guard) = crate::app_cache::IO.lock() else {
-                    return;
-                };
-                if crate::app_cache::epoch() == cache_epoch {
-                    if let Ok(data) = serde_json::to_vec(&loudness) {
-                        let _ = write_atomic(&cache_file, &data, false);
+            match tokio::time::timeout(Duration::from_secs(600), measure(&source, stream)).await {
+                Ok(Some(loudness)) => {
+                    let Ok(_cache_guard) = crate::app_cache::IO.lock() else {
+                        return;
+                    };
+                    if crate::app_cache::epoch() == cache_epoch {
+                        if let Ok(data) = serde_json::to_vec(&loudness) {
+                    if write_atomic(&cache_file, &data, false).is_err() {
+                        crate::logging::log_warn(
+                            "ebu128",
+                            &format!("loudness cache write failed for {}", cache_file.display()),
+                        );
                     }
+                        }
+                    }
+                }
+                Ok(None) => {
+                    crate::logging::log_warn_throttled(
+                        "ebu128",
+                        &format!("loudness measurement failed for {} stream {stream}", source.display()),
+                        600,
+                    );
+                }
+                Err(_) => {
+                    crate::logging::log_warn(
+                        "ebu128",
+                        &format!("loudness measurement timed out for {} stream {stream}", source.display()),
+                    );
                 }
             }
         }));
     }
 
-    /// Безопасное применение вычисленного гейна нормализации к текущему треку mpv.
+    /// Safely applies the computed normalization gain to the current mpv track.
     fn apply_loudness(
         &self,
         session: &mut Session,

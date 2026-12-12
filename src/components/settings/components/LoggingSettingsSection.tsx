@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   ScrollText,
   FolderOpen,
-  AlertTriangle,
-  CheckCircle2,
   HardDrive,
   User,
   Folder,
@@ -23,15 +21,15 @@ import {
 } from "../lib/loggingSettings";
 
 export interface LoggingSettingsSectionProps {
-  /** Открыта ли секция аккордеона. */
+  /** Whether the accordion section is expanded. */
   open: boolean;
-  /** Функция переключения состояния секции. */
+  /** Function to toggle section state. */
   onToggle: () => void;
 }
 
 /**
- * Секция управления расположением и отказоустойчивостью лог-файлов плеера (error.log и mpv.log).
- * Гарантирует отсутствие гонок состояний и утечек при быстром переключении или закрытии настроек.
+ * Section managing player log file location and resilience (error.log and mpv.log).
+ * Guarantees no state races or leaks during rapid switching or closing settings.
  */
 export const LoggingSettingsSection: React.FC<LoggingSettingsSectionProps> = React.memo(
   ({ open: isOpen, onToggle }) => {
@@ -144,31 +142,12 @@ export const LoggingSettingsSection: React.FC<LoggingSettingsSectionProps> = Rea
       }
     }, []);
 
-    const badge = status ? (
-      status.is_fallback_active ? (
-        <span className="system-settings__badge system-settings__badge--warn" title={l.statusFallbackWarning}>
-          <AlertTriangle size={11} aria-hidden />
-          Fallback
-        </span>
-      ) : (
-        <span className="system-settings__badge system-settings__badge--accent" data-active="true">
-          <CheckCircle2 size={11} aria-hidden />
-          {status.configured_mode === "portable"
-            ? "Portable"
-            : status.configured_mode === "appdata"
-              ? "AppData"
-              : "Custom"}
-        </span>
-      )
-    ) : undefined;
-
     return (
       <AccordionSection
         isOpen={isOpen}
         onToggle={onToggle}
         icon={<ScrollText size={16} />}
         title={l.title}
-        badge={badge}
       >
         <div className="system-logging">
           <p className="system-settings__description">{l.desc}</p>
@@ -214,6 +193,7 @@ export const LoggingSettingsSection: React.FC<LoggingSettingsSectionProps> = Rea
                   <input
                     type="text"
                     readOnly
+                    aria-label={l.pickFolderTitle}
                     className="system-logging__custom-input"
                     value={status.configured_custom_path || ""}
                     placeholder={l.pickFolderTitle}

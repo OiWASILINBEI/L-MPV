@@ -24,6 +24,12 @@
   letter-spacing: 0.5px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .drop-overlay {
+    animation: none !important;
+  }
+}
 
 
-/* (Стили Media Info Overlay вынесены в styles/media-info-overlay.css) */
+
+/* (Media Info Overlay styles live in styles/media-info-overlay.css) */

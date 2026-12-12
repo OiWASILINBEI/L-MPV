@@ -1,4 +1,7 @@
 import { SelectionRail } from "../motion/SelectionRail";
+import { useMotionAllowed } from "../motion/useMotionAllowed";
+import { computePlaylistRevealScrollTop } from "./playlistScroll";
+import { buildPlaylistFilesSignature } from "../../utils/playlistState";
 import React, {
   useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo,
 } from "react";
@@ -27,7 +30,7 @@ import {
   getSavedControlBarStyle,
 } from "../../theme/controlBarStyle";
 
-/** Данные прогресса просмотра для одного файла плейлиста. */
+/** Watch progress data for a single playlist item. */
 interface WatchProgressInfo {
   position: number;
   duration: number;
@@ -40,15 +43,17 @@ interface PlaylistItemRowProps {
   isPlaying?: boolean;
   onPlay: (index: number) => void;
   itemRef?: (el: HTMLButtonElement | null) => void;
-  /** Процент просмотра от 0 до 100. 0 = неизвестно или не смотрелся. */
+  /** Watch progress percentage from 0 to 100. 0 = unknown or unwatched. */
   watchProgress?: number;
+  /** Whether initial mount may animate the watched checkmark draw (suppressed while virtual scrolling). */
+  allowMountCheckDraw?: boolean;
 }
 
 /**
- * Мемоизированный компонент строки элемента плейлиста с индикатором просмотра.
- * Тонкая полоска Watch Progress Bar в стиле Netflix/YouTube отображается
- * в низу карточки, если файл был просмотрен от 2% до 90%.
- * При досмотре ≥ 90% показывается значок «Просмотрено».
+ * Memoized playlist item row component with watch progress indicator.
+ * A thin Netflix/YouTube-style Watch Progress Bar is shown at the bottom
+ * of the card when the file has been watched between 2% and 90%.
+ * At >= 90% completion, a "Watched" checkmark icon is displayed.
  */
 const PlaylistItemRow = React.memo(function PlaylistItemRow({
   item,
@@ -57,10 +62,19 @@ const PlaylistItemRow = React.memo(function PlaylistItemRow({
   onPlay,
   itemRef,
   watchProgress = 0,
+  allowMountCheckDraw = true,
 }: PlaylistItemRowProps) {
   const isWatched = watchProgress >= 90;
-  // Показываем полоску, если просмотр начат (от 0.5% прогресса)
+  // Show bar once playback has started (from 0.5% progress)
   const showProgress = watchProgress >= 0.5;
+  const showWatched = !isCurrent && isWatched;
+  const prevShownWatchedRef = useRef<boolean | null>(null);
+  const becameWatchedLive = prevShownWatchedRef.current === false && showWatched;
+  const shouldDrawCheck = prevShownWatchedRef.current === null ? allowMountCheckDraw : becameWatchedLive;
+
+  useEffect(() => {
+    prevShownWatchedRef.current = showWatched;
+  }, [showWatched]);
 
   return (
     <button
@@ -77,14 +91,18 @@ const PlaylistItemRow = React.memo(function PlaylistItemRow({
       <div className="playlist-item__icon">
         {isCurrent ? (
           <PlayingEqualizerBars playing={isPlaying} size={14} />
-        ) : isWatched ? (
-          <WatchedCheckIcon size={15} className="playlist-item__watched-icon" />
+        ) : showWatched ? (
+          <WatchedCheckIcon
+            size={15}
+            animate={shouldDrawCheck}
+            className="playlist-item__watched-icon"
+          />
         ) : (
           <Clapperboard size={14} />
         )}
       </div>
       <div className="playlist-item__title">{item.title}</div>
-      {/* Watch Progress Bar: полоска прогресса в стиле Netflix */}
+      {/* Watch Progress Bar: Netflix-style progress strip */}
       {showProgress && (
         <div className="playlist-item__progress-track">
           <div
@@ -112,14 +130,15 @@ const DEFAULT_PLAYLIST_WIDTH = DEFAULT_NAVIGATION_WIDTH;
 const PLAYLIST_WIDTH_STORAGE_KEY = "l-mpv-playlist-width";
 
 /**
- * Безопасное получение сохранённой ширины окна плейлиста из localStorage.
- * При отсутствии или некорректном значении возвращает дефолтные 480px.
+ * Safely retrieves saved playlist drawer width from localStorage.
+ * Returns default 480px if missing or invalid.
  */
 const getInitialPlaylistWidth = savedNavigationWidth;
 
 export function PlaylistDrawer() {
   const { isPlaylistOpen, setIsPlaylistOpen, playlist, setPlaylist, refreshPlaylist, mediaInfo } = usePlayerState();
   const { dict } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() => getSavedControlBarStyle());
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<NavigationPanelTab>(savedNavigationTab);
@@ -157,7 +176,7 @@ export function PlaylistDrawer() {
   const currentItemElRef = useRef<HTMLButtonElement | null>(null);
   const contentContainerRef = useRef<HTMLDivElement>(null);
 
-  // Очистка всех активных таймеров, глобальных стилей и слушателей при размонтировании
+  // Clean up all active timers, global styles, and listeners on unmount
   useEffect(() => {
     return () => {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
@@ -169,7 +188,7 @@ export function PlaylistDrawer() {
 
   const [liveProgress, setLiveProgress] = useState({ duration: 0, percent: 0 });
 
-  // Пакетная загрузка данных прогресса просмотра через IPC при открытии и обновлении плейлиста.
+  // Batch-load watch progress data via IPC when opening or refreshing the playlist.
   const [watchProgressMap, setWatchProgressMap] = useState<
     Record<string, WatchProgressInfo>
   >({});
@@ -182,29 +201,51 @@ export function PlaylistDrawer() {
         "get_watch_history_batch",
         { paths }
       );
-      setWatchProgressMap(result);
+      setWatchProgressMap((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(result);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((k) => prev[k]?.progress_percent === result[k]?.progress_percent)
+        ) {
+          return prev;
+        }
+        return result;
+      });
     } catch (err) {
       console.error("Ошибка загрузки данных просмотра:", err);
     }
   }, []);
 
+  const playlistFilesSignature = useMemo(
+    () => buildPlaylistFilesSignature(playlist),
+    [playlist],
+  );
+  const lastFetchedWatchSigRef = useRef<string>("");
+
   useEffect(() => {
-    if (isPlaylistOpen && playlist.length > 0) {
-      fetchWatchProgress(playlist);
+    if (!isPlaylistOpen) {
+      lastFetchedWatchSigRef.current = "";
+      return;
     }
-  }, [isPlaylistOpen, playlist, fetchWatchProgress]);
+    if (!playlistFilesSignature || lastFetchedWatchSigRef.current === playlistFilesSignature) {
+      return;
+    }
+    lastFetchedWatchSigRef.current = playlistFilesSignature;
+    void fetchWatchProgress(playlist);
+  }, [isPlaylistOpen, playlistFilesSignature, playlist, fetchWatchProgress]);
 
 
   /**
-   * Плавное перетаскивание левой границы плейлиста с rAF-синхронизацией кадров,
-   * дельта-расчётом и компенсацией CSS-масштабирования --ui-scale.
+   * Smooth dragging of the playlist's left edge with rAF frame sync,
+   * delta calculation, and compensation for CSS --ui-scale zoom.
    */
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
 
-    // Завершаем предыдущее перетаскивание, если оно не было закрыто
+    // Finish previous drag if it was left open
     activeResizeCleanupRef.current?.();
 
     const startX = e.clientX;
@@ -221,7 +262,7 @@ export function PlaylistDrawer() {
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       if (!isResizingRef.current) return;
-      // Дельта от стартовой позиции мыши: влево увеличивает, вправо уменьшает
+      // Delta from start mouse position: left expands, right shrinks
       const deltaX = (startX - moveEvent.clientX) / zoom;
       const effectiveMaxWidth = Math.max(
         MIN_NAVIGATION_WIDTH,
@@ -257,7 +298,7 @@ export function PlaylistDrawer() {
       window.removeEventListener("mouseup", cleanupResize);
       activeResizeCleanupRef.current = null;
 
-      // Фиксируем финальную ширину и персистируем в хранилище
+      // Lock in final width and persist to storage
       setDrawerWidth(latestWidth);
       try {
         localStorage.setItem(PLAYLIST_WIDTH_STORAGE_KEY, latestWidth.toString());
@@ -273,7 +314,7 @@ export function PlaylistDrawer() {
   }, []);
 
   /**
-   * Сброс ширины панели к заводским 480px при двойном клике по ручке изменения размера.
+   * Reset panel width to default 480px on double-click of resize handle.
    */
   const handleResetWidth = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -311,12 +352,25 @@ export function PlaylistDrawer() {
     return playlist.find((i) => i.current)?.index ?? -1;
   }, [playlist]);
 
-  // Виртуализация списка: рендерим только видимое окно + overscan.
-  // Строка фиксирована CSS min-height 38px + padding, берём 44px с запасом.
+  // Memoized filtering for performance on large playlists
+  const filteredPlaylist = useMemo(() => {
+    const trimmed = searchQuery.trim().toLowerCase();
+    if (!trimmed) return playlist;
+    return playlist.filter(
+      (item) =>
+        item.title.toLowerCase().includes(trimmed) ||
+        item.filename.toLowerCase().includes(trimmed)
+    );
+  }, [playlist, searchQuery]);
+
+  // List virtualization: render only visible window + overscan.
+  // Row has CSS min-height 38px + padding; reserve 44px with margin.
   const ROW_H = 44;
   const OVERSCAN = 12;
   const [scrollTop, setScrollTop] = useState(0);
   const [viewHeight, setViewHeight] = useState(600);
+  const wasPlaylistOpenRef = useRef(false);
+  const prevTrackIndexRef = useRef<number>(-1);
 
   const handleListScroll = useCallback(() => {
     const el = contentContainerRef.current;
@@ -330,7 +384,7 @@ export function PlaylistDrawer() {
     if (!el) return;
     setScrollTop(el.scrollTop);
     setViewHeight(el.clientHeight || 600);
-    // Сброс скролла при новом поиске
+    // Reset scroll on new search
     el.scrollTop = 0;
     setScrollTop(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -349,21 +403,44 @@ export function PlaylistDrawer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaylistOpen, drawerWidth, activeTab, savedSource]);
 
-  // Мгновенный автоскролл к текущему воспроизводимому элементу при открытии панели или смене трека
-  // currentFilteredPos Atkinson — позиция именно в отфильтрованном списке
-  // (item.index — индекс mpv, а не позиция в filteredPlaylist).
+  // Instant auto-scroll to the currently playing item when opening the panel; smooth scroll when switching tracks live.
   useEffect(() => {
-    if (!isPlaylistOpen) return;
+    if (!isPlaylistOpen || activeTab !== "playlist") {
+      wasPlaylistOpenRef.current = false;
+      return;
+    }
+
+    const isInitialOpen = !wasPlaylistOpenRef.current;
+    const trackChangedWhileOpen = !isInitialOpen && prevTrackIndexRef.current !== currentItemIndex;
+    wasPlaylistOpenRef.current = true;
+    prevTrackIndexRef.current = currentItemIndex;
+
     const el = contentContainerRef.current;
     if (el) {
-      // Позицию считаем здесь, когда filteredPlaylist уже определён ниже
-      // через data-атрибут: ищем кнопку текущего трека среди отрендеренных
       const cur = el.querySelector<HTMLElement>(".playlist-item--current");
-      if (cur) {
-        const top = cur.offsetTop;
-        if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - ROW_H) {
-          el.scrollTop = Math.max(0, top - el.clientHeight / 2);
-          setScrollTop(el.scrollTop);
+      let itemTop: number | null = cur ? cur.offsetTop : null;
+      if (itemTop === null && currentItemIndex >= 0) {
+        const filteredPos = filteredPlaylist.findIndex((item) => item.index === currentItemIndex);
+        if (filteredPos >= 0) itemTop = filteredPos * ROW_H;
+      }
+      if (itemTop !== null) {
+        const targetTop = computePlaylistRevealScrollTop({
+          itemTop,
+          rowHeight: ROW_H,
+          scrollTop: el.scrollTop,
+          clientHeight: el.clientHeight,
+          scrollHeight: el.scrollHeight,
+        });
+        if (targetTop !== null) {
+          const useSmooth = trackChangedWhileOpen && motionAllowed;
+          el.scrollTo({
+            top: targetTop,
+            behavior: useSmooth ? "smooth" : "auto",
+          });
+          // Smooth scroll streams intermediate scrollTop via onScroll; only jump virtual slice on instant scroll.
+          if (!useSmooth) {
+            setScrollTop(targetTop);
+          }
         }
       }
       return;
@@ -371,13 +448,13 @@ export function PlaylistDrawer() {
     if (currentItemElRef.current) {
       currentItemElRef.current.scrollIntoView({
         block: "nearest",
-        behavior: "auto",
+        behavior: trackChangedWhileOpen && motionAllowed ? "smooth" : "auto",
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaylistOpen, currentItemIndex, playlist, searchQuery, activeTab, savedSource]);
+  }, [isPlaylistOpen, currentItemIndex, filteredPlaylist, searchQuery, activeTab, savedSource, motionAllowed]);
 
-  // Закрытие по Escape и клику вне панели
+  // Close on Escape and outside click
   useEffect(() => {
     if (!isPlaylistOpen) return;
 
@@ -427,10 +504,10 @@ export function PlaylistDrawer() {
     async (index: number) => {
       const target = playlist.find((p) => p.index === index);
       if (target?.current) {
-        // Уже воспроизводится данный элемент
+        // This item is already playing
         return;
       }
-      // Оптимистичное обновление активного элемента для мгновенного отклика UI
+      // Optimistic update of active item for instant UI feedback
       setPlaylist((prev) =>
         prev.map((item) => ({
           ...item,
@@ -439,7 +516,7 @@ export function PlaylistDrawer() {
       );
       try {
         await invoke("play_playlist_item", { index });
-        // Актуализируем историю просмотра для покинутого трека
+        // Update watch history for the track we just left
         fetchWatchProgress(playlist);
       } catch (e) {
         console.error("Ошибка воспроизведения файла из плейлиста", e);
@@ -450,18 +527,7 @@ export function PlaylistDrawer() {
     [playlist, setPlaylist, refreshPlaylist, fetchWatchProgress, dict]
   );
 
-  // Мемоизированная фильтрация для производительности на больших плейлистах
-  const filteredPlaylist = useMemo(() => {
-    const trimmed = searchQuery.trim().toLowerCase();
-    if (!trimmed) return playlist;
-    return playlist.filter(
-      (item) =>
-        item.title.toLowerCase().includes(trimmed) ||
-        item.filename.toLowerCase().includes(trimmed)
-    );
-  }, [playlist, searchQuery]);
-
-  // Мемоизированный счётчик треков
+  // Memoized track counter
   const countBadge = useMemo(() => {
     const total = playlist.length;
     if (total === 0) return "";
@@ -607,7 +673,7 @@ export function PlaylistDrawer() {
                 />
               ) : (() => {
                 const isPlaying = !mediaInfo?.paused;
-                // Маленькие списки рендерим целиком без оверхеда
+                // Render small lists in full without overhead
                 if (filteredPlaylist.length <= 80) {
                   return filteredPlaylist.map((item) => {
                     const itemProgress = item.current && liveProgress.duration > 0
@@ -644,6 +710,7 @@ export function PlaylistDrawer() {
                           onPlay={handlePlayItem}
                           itemRef={item.current ? (el) => { currentItemElRef.current = el; } : undefined}
                           watchProgress={itemProgress}
+                          allowMountCheckDraw={false}
                         />
                       );
                     })}

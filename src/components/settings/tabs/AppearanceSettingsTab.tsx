@@ -11,8 +11,7 @@ import { AccordionSection } from "../components/AccordionSection";
 import { ColorSchemeSection } from "../components/ColorSchemeSection";
 import { AppIconSettingsSection } from "../sections/AppIconSettingsSection";
 import { AmbientSettingsSection } from "../sections/AmbientSettingsSection";
-import { VisualizerSettingsSection } from "../sections/VisualizerSettingsSection";
-import { HeatmapSettingsSection } from "../sections/HeatmapSettingsSection";
+import { VisualizationSettingsSection } from "../sections/VisualizationSettingsSection";
 import { ControlButtonsSettings } from "../components/ControlButtonsSettings";
 import { optionCardStyle, optionResetBtnStyle, optionBtnStyle, optionBtnClassName } from "../components/optionCardStyles";
 import { VerticalSlider } from "../appearance/ambientPrimitives";
@@ -33,7 +32,7 @@ import {
   saveSeekStepSeconds,
   saveSkipOpeningSeconds,
 } from "../../../utils/seekUtils";
-import type { AmbientSettings } from "../../modals/SettingsModal";
+import type { AmbientSettings } from "../../../utils/ambientSettingsUtils";
 
 export interface AppearanceSettingsTabProps {
   uiRadius: { level: UiRadiusLevel, value: number };
@@ -87,7 +86,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
     openSections, onToggleSection: toggleSection,
   } = props;
 
-  // ── Пользовательские шрифты из папки fonts/ ─────────────────────────────
+  // ── Custom fonts from fonts/ directory ──────────────────────────────────
   const [customFonts, setCustomFonts] = useState<CustomFontItem[]>([]);
 
   const loadFonts = useCallback(async () => {
@@ -104,7 +103,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
         return userFonts;
       });
 
-      // Фоновая регистрация обнаруженных пользовательских шрифтов
+      // Background registration of detected custom fonts
       for (const font of userFonts) {
         registerCustomFont(font).catch(() => {});
       }
@@ -130,29 +129,48 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
     }
   }, []);
 
+  const handleButtonVisibilityChange = useCallback((id: string, enabled: boolean) => {
+    const updated = { ...visibleButtons, [id]: enabled };
+    setVisibleButtons(updated);
+    localStorage.setItem("l-mpv-visible-buttons", JSON.stringify(updated));
+    window.dispatchEvent(new Event("l-mpv-settings-changed"));
+  }, [setVisibleButtons, visibleButtons]);
+
+  const handleSeekStepChange = useCallback((value: number) => {
+    setSeekStepSeconds(value);
+    if (value > 0) saveSeekStepSeconds(value);
+  }, [setSeekStepSeconds]);
+
+  const handleSkipOpeningChange = useCallback((value: number) => {
+    setSkipOpeningSeconds(value);
+    if (value > 0) saveSkipOpeningSeconds(value);
+  }, [setSkipOpeningSeconds]);
+
   return (
     <>
                   <div className="modal__section settings-stack">
-              {/* 1. Цветовое оформление (Единая категория: цвет плеера, акценты, свечение) */}
+              {/* 1. Color scheme (Unified category: player color, accents, glow) */}
               <AccordionSection
                 isOpen={!!openSections["app_color_scheme"]}
-                onToggle={() => toggleSection("app_color_scheme")}
+                sectionId="app_color_scheme"
+                onToggleSection={toggleSection}
                 icon={<Palette size={18} />}
                 title={dict.settings.appearance.appearanceSection}
                 >
                 <ColorSchemeSection />
               </AccordionSection>
 
-              {/* 2.1 Настройки интерфейса (Единая категория: скругление, масштаб, прозрачность) */}
+              {/* 2.1 Interface settings (Unified category: corner radius, scale, opacity) */}
               <AccordionSection
                 isOpen={!!openSections["app_interface"]}
-                onToggle={() => toggleSection("app_interface")}
+                sectionId="app_interface"
+                onToggleSection={toggleSection}
                 icon={<SlidersHorizontal size={18} />}
                 title={dict.settings.appearance.interfaceSection}
                 >
 
 
-                {/* ── Вспомогательные стили для подблоков настроек интерфейса ── */}
+                {/* ── Helper styles for interface settings sub-blocks ── */}
                 {(() => {
                   const cardStyle = optionCardStyle;
                   const btnStyle = optionBtnStyle;
@@ -164,10 +182,10 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                         
 
 
-                        {/* ── Сетка из 3-х колонок ── */}
+                        {/* ── 3-column grid ── */}
                         <div className="ui-ergonomics-grid">
 
-                          {/* Колонка 1: Скругление */}
+                          {/* Column 1: Corner radius */}
                           <div className="option-card ui-ergonomics-card" style={{ ...cardStyle, flex: 1, minHeight: 185 }}>
                             <div className="block-head">
                               <div className="row-center row-gap-3">
@@ -182,7 +200,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                             </div>
 
                             <div className="ui-ergonomics-control-row" style={{ display: "flex", gap: "var(--space-5)", flex: 1, minHeight: 0, alignItems: "stretch" }}>
-                              {/* Сетка 2x2 для пресетов */}
+                              {/* 2x2 grid for presets */}
                               <div
                                 style={{
                                   display: "grid",
@@ -255,7 +273,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                                 })}
                               </div>
 
-                              {/* Вертикальный ползунок */}
+                              {/* Vertical slider */}
                               <div className="ui-ergonomics-slider" style={{ width: 20, display: "flex", alignItems: "stretch", justifyContent: "center", flexShrink: 0 }}>
                                 <VerticalSlider
                                   value={uiRadius.value}
@@ -276,7 +294,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                             </div>
                           </div>
 
-                          {/* Колонка 2: Масштаб */}
+                          {/* Column 2: UI Scale */}
                           <div className="option-card ui-ergonomics-card" style={{ ...cardStyle, flex: 1, minHeight: 185 }}>
                             <div className="block-head">
                               <div className="row-center row-gap-3">
@@ -318,7 +336,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                             </div>
 
                             <div className="ui-ergonomics-control-row" style={{ display: "flex", gap: "var(--space-5)", flex: 1, minHeight: 0, alignItems: "stretch" }}>
-                              {/* Сетка 2x2 для пресетов */}
+                              {/* 2x2 grid for presets */}
                               <div
                                 style={{
                                   display: "grid",
@@ -375,7 +393,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                                 })}
                               </div>
 
-                              {/* Вертикальный ползунок */}
+                              {/* Vertical slider */}
                               <div className="ui-ergonomics-slider" style={{ width: 20, display: "flex", alignItems: "stretch", justifyContent: "center", flexShrink: 0 }}>
                                 <VerticalSlider
                                   value={uiScale.value}
@@ -394,7 +412,7 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                             </div>
                           </div>
 
-                          {/* Колонка 3: Шрифты */}
+                          {/* Column 3: Fonts */}
                           <div className="option-card ui-ergonomics-card" style={{ ...cardStyle, flex: 1, minHeight: 185 }}>
                             <div className="block-head">
                               <div className="row-center row-gap-3">
@@ -527,56 +545,43 @@ export function AppearanceSettingsTab(props: AppearanceSettingsTabProps) {
                 })()}
               </AccordionSection>
 
-              {/* 3. Иконка приложения (10 градиентных расцветок логотипа L-MPV) */}
+              {/* 3. App icon (10 gradient colorways of the L-MPV logo) */}
               <AppIconSettingsSection
                 isOpen={!!openSections["app_icon"]}
-                onToggle={() => toggleSection("app_icon")}
+                sectionId="app_icon"
+                onToggleSection={toggleSection}
               />
 
-              {/* 4. Тепловая карта таймлайна (Activity Heatmap) */}
-              <HeatmapSettingsSection
-                isOpen={!!openSections["app_heatmap"]}
-                onToggle={() => toggleSection("app_heatmap")}
+              {/* 4. Visualization (two inner lists: Heatmap + Audio visualizer) */}
+              <VisualizationSettingsSection
+                isOpen={!!openSections["app_visualization"]}
+                sectionId="app_visualization"
+                onToggleSection={toggleSection}
               />
 
-              {/* 6. Аудио-визуалайзер на панели управления */}
-              <VisualizerSettingsSection
-                isOpen={!!openSections["app_visualizer"]}
-                onToggle={() => toggleSection("app_visualizer")}
-              />
-
-              {/* 6. Видимость кнопок панели управления */}
+              {/* 6. Control bar button visibility */}
               <AccordionSection
                 isOpen={!!openSections["app_control_buttons"]}
-                onToggle={() => toggleSection("app_control_buttons")}
+                sectionId="app_control_buttons"
+                onToggleSection={toggleSection}
                 icon={<Eye size={18} />}
                 title={dict.settings.appearance.visibilitySection}
                 >
                 <ControlButtonsSettings
                   visibleButtons={visibleButtons}
-                  onVisibilityChange={(id, enabled) => {
-                    const updated = { ...visibleButtons, [id]: enabled };
-                    setVisibleButtons(updated);
-                    localStorage.setItem("l-mpv-visible-buttons", JSON.stringify(updated));
-                    window.dispatchEvent(new Event("l-mpv-settings-changed"));
-                  }}
+                  onVisibilityChange={handleButtonVisibilityChange}
                   seekStepSeconds={seekStepSeconds}
-                  onSeekStepChange={value => {
-                    setSeekStepSeconds(value);
-                    if (value > 0) saveSeekStepSeconds(value);
-                  }}
+                  onSeekStepChange={handleSeekStepChange}
                   skipOpeningSeconds={skipOpeningSeconds}
-                  onSkipOpeningChange={value => {
-                    setSkipOpeningSeconds(value);
-                    if (value > 0) saveSkipOpeningSeconds(value);
-                  }}
+                  onSkipOpeningChange={handleSkipOpeningChange}
                 />
               </AccordionSection>
 
-              {/* 6. Размытие чёрных полос (Ambient / AmbiLight) */}
+              {/* 6. Black-bar ambient lighting (Ambient / AmbiLight) */}
               <AmbientSettingsSection
                 isOpen={!!openSections["app_ambient"]}
-                onToggle={() => toggleSection("app_ambient")}
+                sectionId="app_ambient"
+                onToggleSection={toggleSection}
                 ambientSettings={ambientSettings}
                 updateAmbient={updateAmbient}
               />

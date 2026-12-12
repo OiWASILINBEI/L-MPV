@@ -52,8 +52,8 @@ const BANNER_BADGE_STYLE: React.CSSProperties = {
 };
 
 /**
- * Карточка выбора и настройки движков инференса нейросетей (DirectML / TensorRT).
- * Декомпозирована на модульные подкомпоненты `GpuHardwareCard`, `EngineDownloadProgress` и `BackendOptionCard`.
+ * Card for selecting and configuring neural inference engines (DirectML / TensorRT).
+ * Decomposed into modular subcomponents `GpuHardwareCard`, `EngineDownloadProgress`, and `BackendOptionCard`.
  */
 export const BackendSelector: React.FC<BackendSelectorProps> = React.memo(({
   status,
@@ -171,7 +171,7 @@ export const BackendSelector: React.FC<BackendSelectorProps> = React.memo(({
                 justifyContent: "center",
                 borderRadius: "var(--radius-control, 7px)",
                 color: "var(--success-text)",
-                background: "rgba(46, 204, 113, 0.16)",
+                background: "var(--success-surface)",
                 border: "none",
                 flexShrink: 0,
               }}
@@ -321,6 +321,8 @@ export const BackendSelector: React.FC<BackendSelectorProps> = React.memo(({
             )}
 
             <div
+              role="radiogroup"
+              aria-label={dict.settings.upscaling.backendTitle}
               style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr",

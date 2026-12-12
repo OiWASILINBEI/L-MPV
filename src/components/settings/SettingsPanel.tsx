@@ -2,7 +2,6 @@ import { SettingsFooter } from "./components/SettingsFooter";
 import { MotionSurface } from "../motion/MotionSurface";
 import { SelectionRail } from "../motion/SelectionRail";
 import { useSurfaceDismiss } from "../motion/useSurfaceDismiss";
-import { notifyLiquidGlassAnimation } from "../../theme/liquidGlass/LiquidGlassSync";
 import { applyAmbientPreview, saveAmbientSettings } from "../../utils/ambientPreviewQueue";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, memo } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,7 +10,7 @@ import {
   Keyboard,
   SlidersHorizontal,
   Palette,
-  Sparkles,
+  Scaling,
   Layers,
   X,
   Settings,
@@ -19,22 +18,18 @@ import {
 } from "lucide-react";
 import { useTranslation } from "../../i18n/LanguageContext";
 import {
-  TimeDisplayPosition,
   getSavedTimePosition,
   saveTimePosition,
 } from "../../utils/timePositionUtils";
 import {
-  TimeFormatMode,
   getSavedTimeFormat,
   saveTimeFormat,
 } from "../../utils/timeFormatUtils";
 import {
-  ControlBarStyle,
   getSavedControlBarStyle,
   saveControlBarStyle,
 } from "../../theme/controlBarStyle";
 import {
-  createDefaultAmbientSettings,
   normalizeAmbientSettings,
 } from "../../utils/ambientSettingsUtils";
 import type { AmbientSettings } from "../../utils/ambientSettingsUtils";
@@ -56,6 +51,7 @@ import {
   modalTabForSection,
   updateSettingsViewSession,
 } from "./lib/settingsViewSession";
+import { useSettingsState } from "./lib/useSettingsState";
 import { SettingsPreset } from "../../utils/presetsUtils";
 import {
   getSavedSeekStepSeconds,
@@ -64,15 +60,11 @@ import {
 import {
   UiRadiusLevel,
   UI_RADIUS_PRESETS,
-  getSavedUiRadius,
   saveUiRadius,
   UiScaleMode,
-  getSavedUiScale,
   saveUiScale,
-  getSavedUiOpacity,
   saveUiOpacity,
   UiFontId,
-  getSavedUiFont,
   saveUiFont,
   getActiveUiScale,
 } from "../../theme/tokens";
@@ -90,7 +82,7 @@ const SECTION_DEFS = [
   { id: "section-general",     Icon: SlidersHorizontal, labelKey: "general"      },
   { id: "section-appearance",  Icon: Palette,           labelKey: "appearance"   },
   { id: "section-presets",     Icon: Layers,            labelKey: "presets"      },
-  { id: "section-upscaling",   Icon: Sparkles,          labelKey: "upscaling"    },
+  { id: "section-upscaling",   Icon: Scaling,           labelKey: "upscaling"    },
   { id: "section-hotkeys",     Icon: Keyboard,          labelKey: "hotkeys"      },
   { id: "section-system",      Icon: Cpu,               labelKey: "system"       },
 ] as const;
@@ -140,39 +132,38 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     () => new Set<SectionId>([initialPanelSection]),
   );
 
-  const [screenshotDir, setScreenshotDir] = useState<string>("");
-  const [uiOpacity, setUiOpacity] = useState<number>(() => getSavedUiOpacity());
-
-  const [showTrackNames, setShowTrackNames] = useState<boolean>(true);
-  const [subtitlesAvoidUi, setSubtitlesAvoidUi] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('l-mpv-subtitles-avoid-ui') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [animationsEnabled, setAnimationsEnabled] = useState<boolean>(() => {
-    const saved = localStorage.getItem('l-mpv-animations-enabled');
-    return saved !== null ? saved === 'true' : true;
-  });
-  const [multiInstance, setMultiInstance] = useState<boolean>(false);
-  const [saveTracksToVideoDir, setSaveTracksToVideoDir] = useState<boolean>(true);
-  const [autoLoadTracks, setAutoLoadTracks] = useState<boolean>(false);
-  const [autoSelectExternalAudio, setAutoSelectExternalAudio] = useState<boolean>(false);
-  const [playNextOnEnd, setPlayNextOnEnd] = useState<boolean>(true);
-  const [appVersion, setAppVersion] = useState<string>("2.8.2");
-  const [visibleButtons, setVisibleButtons] = useState<Record<string, boolean>>({});
-  const [skipOpeningSeconds, setSkipOpeningSeconds] = useState<number>(() => getSavedSkipOpeningSeconds());
-  const [seekStepSeconds, setSeekStepSeconds] = useState<number>(() => getSavedSeekStepSeconds());
-  const [hotloadEnabled, setHotloadEnabled] = useState<boolean>(() => localStorage.getItem('l-mpv-hotload-enabled') === 'true');
-  const [hideControlsInUpperHalf, setHideControlsInUpperHalf] = useState<boolean>(() => localStorage.getItem('l-mpv-hide-controls-upper-half') === 'true');
-  const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
-  const [uiRadius, setUiRadius] = useState<{ level: UiRadiusLevel; value: number }>(() => getSavedUiRadius());
-  const [uiScale, setUiScale] = useState<{ mode: UiScaleMode; value: number }>(() => getSavedUiScale());
-  const [uiFont, setUiFont] = useState<UiFontId>(() => getSavedUiFont());
-  const [timePosition, setTimePosition] = useState<TimeDisplayPosition>(() => getSavedTimePosition());
-  const [timeFormat, setTimeFormat] = useState<TimeFormatMode>(() => getSavedTimeFormat());
-  const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() => getSavedControlBarStyle());
+  const {
+    screenshotDir, setScreenshotDir,
+    screenshotSubtitles, setScreenshotSubtitles,
+    uiOpacity, setUiOpacity,
+    showTrackNames, setShowTrackNames,
+    subtitlesAvoidUi, setSubtitlesAvoidUi,
+    animationsEnabled, setAnimationsEnabled,
+    multiInstance, setMultiInstance,
+    saveTracksToVideoDir, setSaveTracksToVideoDir,
+    autoLoadTracks, setAutoLoadTracks,
+    autoSelectExternalAudio, setAutoSelectExternalAudio,
+    playNextOnEnd, setPlayNextOnEnd,
+    appVersion, setAppVersion,
+    visibleButtons, setVisibleButtons,
+    skipOpeningSeconds, setSkipOpeningSeconds,
+    seekStepSeconds, setSeekStepSeconds,
+    hotloadEnabled, setHotloadEnabled,
+    hideControlsInUpperHalf, setHideControlsInUpperHalf,
+    isRecordingHotkey, setIsRecordingHotkey,
+    uiRadius, setUiRadius,
+    uiScale, setUiScale,
+    uiFont, setUiFont,
+    timePosition, setTimePosition,
+    timeFormat, setTimeFormat,
+    controlBarStyle, setControlBarStyle,
+    ambientSettings, setAmbientSettings,
+    openSections, setOpenSections,
+    isCheckingUpdate, setIsCheckingUpdate,
+    updateStatus, setUpdateStatus,
+    foundUpdate, setFoundUpdate,
+    isLoadingVersionInfo, setIsLoadingVersionInfo,
+  } = useSettingsState();
   const isCapsule = controlBarStyle === "capsule";
   
   const { dict } = useTranslation();
@@ -240,7 +231,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
      };
   }, []);
 
-  // Навигация клавишами
+  // Keyboard navigation
   useEffect(() => {
     if (!isPresent) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -377,10 +368,6 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     if (typeof data.seekStepSeconds === "number") setSeekStepSeconds(data.seekStepSeconds);
   }, []);
 
-  const [ambientSettings, setAmbientSettings] = useState<AmbientSettings>(() =>
-    createDefaultAmbientSettings()
-  );
-
   useEffect(() => {
     const handleRadiusChanged = (e: Event) => {
       const customEvent = e as CustomEvent<{ level: UiRadiusLevel; value?: number } | UiRadiusLevel>;
@@ -453,10 +440,6 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     };
   }, []);
 
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>(
-    () => initialViewSession.openSections,
-  );
-
   useEffect(() => {
     updateSettingsViewSession({
       panelSection: activeSection,
@@ -484,7 +467,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
   }, []);
 
   const toggleSection = useCallback((id: string) => {
-    notifyLiquidGlassAnimation(280);
+    // Side panel outer bounds are viewport-anchored and do not resize when inner accordions expand.
     setOpenSections((prev) => {
       if (prev[id]) {
         return {};
@@ -493,10 +476,6 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     });
   }, []);
 
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
-  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
-  const [foundUpdate, setFoundUpdate] = useState<UpdateInfo | null>(null);
-  const [isLoadingVersionInfo, setIsLoadingVersionInfo] = useState<boolean>(false);
   const updateStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateRequestRef = useRef(0);
 
@@ -567,7 +546,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     return ambientSaveQueueRef.current;
   }, []);
 
-  // Единый cleanup: таймеры проверки обновлений + ambient RAF/таймаут
+  // Unified cleanup: update check timers + ambient RAF/timeout
   useEffect(() => {
     return () => {
       updateRequestRef.current += 1;
@@ -654,6 +633,10 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
       if (!mountedRef.current || requestEffectRevision !== effectRevision) return;
       setSubtitlesAvoidUi(val);
       localStorage.setItem("l-mpv-subtitles-avoid-ui", val ? "true" : "false");
+    }).catch(console.error);
+    invoke<boolean>("get_screenshot_subtitles").then((val) => {
+      if (!mountedRef.current || requestEffectRevision !== effectRevision) return;
+      setScreenshotSubtitles(val);
     }).catch(console.error);
     invoke<string>("get_app_version").then((value) => {
       if (mountedRef.current && requestEffectRevision === effectRevision) setAppVersion(value);
@@ -829,6 +812,8 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
           screenshotDir={screenshotDir}
           handlePickFolder={handlePickFolder}
           handleResetDefault={handleResetDefault}
+          screenshotSubtitles={screenshotSubtitles}
+          setScreenshotSubtitles={setScreenshotSubtitles}
           showTrackNames={showTrackNames}
           setShowTrackNames={setShowTrackNames}
           subtitlesAvoidUi={subtitlesAvoidUi}
@@ -872,7 +857,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
 
       <SectionBlock
         id="section-upscaling"
-        Icon={Sparkles}
+        Icon={Scaling}
         label={dict.settings.tabs.upscaling}
         isMounted={mountedSections.has("section-upscaling")}
       >
@@ -919,6 +904,14 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
     />
   );
 
+  const sectionItems = SECTION_DEFS.map(({ id, Icon, labelKey }) => ({
+    id,
+    Icon,
+    label: dict.settings.tabs[labelKey as keyof typeof dict.settings.tabs],
+  }));
+  const activeSectionLabel =
+    sectionItems.find((item) => item.id === activeSection)?.label ?? "";
+
   return (
     <div className="settings-panel-overlay">
       <MotionSurface kind="sidebar"
@@ -929,13 +922,13 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
       >
         {isCapsule ? (
           <>
-            {/* Верхний ряд: 3 самостоятельные карточки-островка */}
+            {/* Top row: 3 standalone island cards */}
             <div className="settings-capsule-header">
               <h2 id="settings-panel-title" className="sr-only">
                 {dict.settings.title}
               </h2>
 
-              {/* Карточка 1: Шестерёнка */}
+              {/* Card 1: Gear */}
               <div
                 className="settings-card settings-card--gear"
                 aria-label={dict.settings.title}
@@ -943,11 +936,10 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
                 <Settings size={20} color="var(--accent-text, var(--accent))" />
               </div>
 
-              {/* Карточка 2: Вкладки-навигация по разделам */}
+              {/* Card 2: Category navigation tabs */}
               <SelectionRail activeKey={activeSection} className="settings-card settings-card--tabs">
-                {SECTION_DEFS.map(({ id, Icon, labelKey }) => {
+                {sectionItems.map(({ id, Icon, label }) => {
                   const isActive = activeSection === id;
-                  const label = dict.settings.tabs[labelKey as keyof typeof dict.settings.tabs];
                   return (
                     <button
                       key={id}
@@ -964,7 +956,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
                 })}
               </SelectionRail>
 
-              {/* Карточка 3: Крестик */}
+              {/* Card 3: Close cross */}
               <div className="settings-card settings-card--close">
                 <button
                   type="button"
@@ -977,19 +969,19 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
               </div>
             </div>
 
-            {/* Карточка 2: Основное тело настроек со скроллом */}
+            {/* Card 2: Scrollable main settings body */}
             <div className="settings-card settings-card--body">
               <div className="settings-card__scroll-container" ref={scrollRef}>
                 {renderSections()}
               </div>
             </div>
 
-            {/* Нижний ряд: 4 карточки-островка футера */}
+            {/* Bottom row: 4 footer island cards */}
             {footerElement}
           </>
         ) : (
           <>
-            <SelectionRail activeKey={activeSection} className="settings-side-panel__nav">
+            <div className="settings-side-panel__nav">
               <h2 className="settings-side-panel__nav-title" data-tauri-drag-region>
                 <SlidersHorizontal size={19} color="var(--accent-text, var(--accent))" />
                 {dict.settings.title}
@@ -997,18 +989,30 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
 
               <div className="settings-side-panel__nav-sep" />
 
-              {SECTION_DEFS.map(({ id, Icon, labelKey }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`settings-side-panel__nav-btn ${activeSection === id ? "settings-side-panel__nav-btn--active" : ""}`}
-                  onClick={() => scrollToSection(id)}
-                  aria-label={dict.settings.tabs[labelKey as keyof typeof dict.settings.tabs]}
-                  aria-current={activeSection === id ? "true" : undefined}
-                >
-                  <Icon size={17} />
-                </button>
-              ))}
+              <SelectionRail activeKey={activeSection} className="settings-side-panel__nav-tabs">
+                {sectionItems.map(({ id, Icon, label }) => {
+                  const isActive = activeSection === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`settings-side-panel__nav-btn ${isActive ? "settings-side-panel__nav-btn--active" : ""}`}
+                      onClick={() => scrollToSection(id)}
+                      aria-label={label}
+                      title={label}
+                      aria-current={isActive ? "true" : undefined}
+                    >
+                      <Icon size={17} />
+                    </button>
+                  );
+                })}
+              </SelectionRail>
+
+              {activeSectionLabel && (
+                <span className="settings-side-panel__active-label" aria-hidden="true">
+                  {activeSectionLabel}
+                </span>
+              )}
 
               <button
                 type="button"
@@ -1018,7 +1022,7 @@ export function SettingsPanel({ onClose, onShowUpdate }: SettingsPanelProps) {
               >
                 <X size={18} strokeWidth={2.4} />
               </button>
-            </SelectionRail>
+            </div>
 
             <div className="settings-side-panel__scroll" ref={scrollRef}>
               {renderSections()}

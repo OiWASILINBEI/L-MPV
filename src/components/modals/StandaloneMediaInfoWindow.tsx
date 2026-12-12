@@ -6,7 +6,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   FileText,
   X,
-  Download,
   Search,
   AlertCircle,
   Languages,
@@ -16,6 +15,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { CopyCheckMorphIcon } from "../common/CopyCheckMorphIcon";
+import { ExportCheckMorphIcon } from "../common/ExportCheckMorphIcon";
 import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
 import { MediaInfoSkeleton } from "../common/ShimmerSkeleton";
 import { WindowMaximizeMorphIcon } from "../common/WindowMaximizeMorphIcon";
@@ -105,6 +105,7 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
   }, []);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [copied, setCopied] = useState<boolean>(false);
+  const [exported, setExported] = useState<boolean>(false);
   const [copiedSectionId, setCopiedSectionId] = useState<string | null>(null);
   const [isMaximized, setIsMaximized] = useState<boolean>(false);
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState<boolean>(true);
@@ -129,12 +130,14 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copySectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Очистка таймеров копирования при размонтировании
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
       if (copySectionTimerRef.current) clearTimeout(copySectionTimerRef.current);
     };
   }, []);
@@ -346,7 +349,9 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
   // Парсинг и структурирование отчёта по секциям
   const baseReport = useMemo(() => {
     if (!data?.text) return { rawText: "", cleanText: "", lines: [], sections: [] };
-    return parseMediaInfoLines(data.text, lang);
+    return parseMediaInfoLines(data.text, lang, {
+      hiddenKeys: ["Maximum bit rate"],
+    });
   }, [data?.text, lang]);
 
   // Список доступных интерактивных чипов-вкладок (только непустые)
@@ -451,6 +456,9 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      setExported(true);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = setTimeout(() => setExported(false), 2000);
     } catch (e) {
       console.error("Ошибка экспорта в текстовый файл:", e);
     }
@@ -637,7 +645,7 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
             onClick={() => setLang((p) => (p === "ru" ? "en" : p === "en" ? "zh" : "ru"))}
           >
             <Languages size={13} />
-            <span>{lang === "ru" ? "RU" : lang === "zh" ? "中文" : "EN"}</span>
+            <span>{lang === "ru" ? "RU" : lang === "zh" ? "ZH" : "EN"}</span>
           </button>
 
           <span className="mediainfo-actions-divider" aria-hidden="true" />
@@ -661,7 +669,7 @@ export const StandaloneMediaInfoWindow: React.FC = () => {
             onClick={handleExportTxt}
             disabled={!baseReport.rawText}
           >
-            <Download size={14} />
+            <ExportCheckMorphIcon exported={exported} variant="download" size={14} />
           </button>
         </div>
       </div>

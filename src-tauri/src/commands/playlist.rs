@@ -1,7 +1,7 @@
-//! Навигация по плейлисту и сканирование каталога.
+//! Playlist navigation and directory scanning.
 //!
-//! Отвечает за формирование плейлиста из соседних файлов каталога,
-//! навигацию между элементами и принудительное обновление списка.
+//! Responsible for building the playlist from sibling files in the directory,
+//! navigating between items, and forcing list refreshes.
 
 use super::dir_scan::{
     current_open_generation, list_folder_while,
@@ -12,13 +12,13 @@ use super::history::{
     save_history_to_disk,
 };
 use super::types::{
-    escape_mpv_path, is_video_extension, natural_cmp,
-    PlayerState, PlaylistItem,
+    escape_mpv_path, is_audio_extension, is_video_extension,
+    natural_cmp, PlayerState, PlaylistItem,
 };
 use crate::mpv_manager::MpvManager;
 use tauri::State;
 
-/// Переход к предыдущему файлу в плейлисте.
+/// Switches to the previous file in the playlist.
 #[tauri::command]
 pub fn playlist_prev(
     state: State<'_, PlayerState>,
@@ -31,7 +31,7 @@ pub fn playlist_prev(
     if let Some(target) =
         playlist_filename_at(&state.mpv, pos - 1)
     {
-        // Единственная точка resume: фронтенд второго seek не делает.
+        // Single resume point: frontend does not perform a second seek.
         let _ = apply_resume_start(&state, &target);
     }
     state.mpv.command("playlist-prev")?;
@@ -39,7 +39,7 @@ pub fn playlist_prev(
     Ok(())
 }
 
-/// Переход к следующему файлу в плейлисте.
+/// Switches to the next file in the playlist.
 #[tauri::command]
 pub fn playlist_next(
     state: State<'_, PlayerState>,
@@ -59,9 +59,9 @@ pub fn playlist_next(
     Ok(())
 }
 
-/// Индекс текущего элемента и общее число элементов плейлиста.
+/// Current item index and total playlist item count.
 ///
-/// Оба значения читаются из in-memory состояния mpv — без обращений к диску.
+/// Both values are read from mpv's in-memory state — no disk I/O.
 fn playlist_position(mpv: &MpvManager) -> (i64, i64) {
     let count = mpv
         .get_property_double("playlist/count")
@@ -72,10 +72,10 @@ fn playlist_position(mpv: &MpvManager) -> (i64, i64) {
     (pos, count)
 }
 
-/// Путь к файлу элемента плейлиста по индексу.
+/// File path of a playlist item by index.
 ///
-/// Используется для выставления resume-старта ДО навигации, пока mpv ещё
-/// не переключил текущий файл.
+/// Used to set resume start BEFORE navigation while mpv hasn't
+/// switched the current file yet.
 fn playlist_filename_at(
     mpv: &MpvManager,
     index: i64,
@@ -92,7 +92,7 @@ fn playlist_filename_at(
     }
 }
 
-/// Получение плейлиста.
+/// Returns the playlist.
 #[tauri::command]
 pub fn get_playlist(
     state: State<'_, PlayerState>,
@@ -110,9 +110,9 @@ pub fn get_playlist(
             ))
             .unwrap_or_default();
 
-        // Всегда используем чистое имя файла с расширением из файловой системы Windows,
-        // чтобы названия в плейлисте были строго однородными и не перекрывались
-        // внутренними тегами контейнера при воспроизведении файла.
+        // Always use the clean filename with extension from the Windows filesystem
+        // so playlist titles stay strictly uniform and aren't overridden by
+        // internal container tags during playback.
         let file_name = std::path::Path::new(&filename)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -141,7 +141,7 @@ pub fn get_playlist(
     Ok(playlist)
 }
 
-/// Воспроизведение конкретного элемента плейлиста по индексу
+/// Plays a specific playlist item by index.
 #[tauri::command]
 pub fn play_playlist_item(
     state: State<'_, PlayerState>,
@@ -161,7 +161,7 @@ pub fn play_playlist_item(
         .get_property_double("playlist-pos")
         .unwrap_or(-1.0) as i64;
     if index == current_pos {
-        // Если выбран уже играющий файл, предотвращаем повторный сброс позиции в 0
+        // If the currently playing file is selected, avoid resetting its position to 0
         return Ok(());
     }
     save_current_playback_position(&state);
@@ -181,7 +181,7 @@ pub fn play_playlist_item(
     Ok(())
 }
 
-/// Принудительное пересканирование каталога и обновление плейлиста
+/// Forces directory rescan and playlist refresh.
 #[tauri::command]
 pub fn reload_folder_playlist(
     app: tauri::AppHandle,
@@ -195,10 +195,10 @@ pub fn reload_folder_playlist(
     if current_path.is_empty() {
         return Ok(());
     }
-    // Новое поколение: устаревшая фоновая достройка из open_file
-    // обязана остановиться и не дублировать записи.
+    // New generation: any stale background completion from open_file
+    // must stop and avoid duplicating entries.
     let generation = next_open_generation();
-    // Очищаем остальные файлы плейлиста в mpv кроме текущего файла
+    // Clear all other playlist entries in mpv except the current file
     let _ = state.mpv.command("playlist-clear");
     drop(transition);
     let target_path =
@@ -212,11 +212,25 @@ pub fn reload_folder_playlist(
     )
 }
 
-/// Автоматическое наполнение плейлиста видеофайлами из каталога с регистронезависимым сопоставлением.
+/// Selects extension matcher matching the opened file kind (audio vs video).
+fn sibling_extension_matcher(target_path: &std::path::Path) -> fn(&str) -> bool {
+    let is_audio = target_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(is_audio_extension);
+    if is_audio {
+        is_audio_extension
+    } else {
+        is_video_extension
+    }
+}
+
+/// Automatically populates the playlist with sibling media files from the directory
+/// (audio files when an audio file is opened, otherwise video files) using natural sorting.
 ///
-/// Каталог читается ОДИН раз через общий `list_folder` (без stat-сисколлов
-/// на файл); дальнейшая работа идёт с in-memory списком. Может выполняться
-/// в фоновом потоке: все обращения к mpv сериализованы внутри libmpv.
+/// Directory is read ONCE via shared `list_folder` (no per-file stat syscalls);
+/// subsequent work uses the in-memory list. Safe to run on a background thread:
+/// all mpv calls are serialized inside libmpv.
 pub fn populate_folder_playlist(
     mpv: &MpvManager,
     target_path: &std::path::Path,
@@ -234,7 +248,8 @@ pub fn populate_folder_playlist(
     let mut keep_reading = || scan_gate.as_mut().is_none_or(|gate| gate.keep_reading());
     let Some(listing) = list_folder_while(parent, &mut keep_reading) else { return Ok(()); };
 
-    let mut video_files: Vec<std::path::PathBuf> =
+    let extension_matches = sibling_extension_matcher(target_path);
+    let mut media_files: Vec<std::path::PathBuf> =
         listing
             .entries
             .iter()
@@ -242,13 +257,13 @@ pub fn populate_folder_playlist(
                 e.is_file
                     && e.extension_lower
                         .as_deref()
-                        .is_some_and(is_video_extension)
+                        .is_some_and(extension_matches)
             })
             .map(|e| e.path.clone())
             .collect();
 
-    // Сортировка файлов по естественному алфавитному порядку (Natural Sort)
-    video_files.sort_by(|a, b| {
+    // Sort files using natural alphabetical order (Natural Sort)
+    media_files.sort_by(|a, b| {
         let name_a = a
             .file_name()
             .unwrap_or_default()
@@ -260,15 +275,15 @@ pub fn populate_folder_playlist(
         natural_cmp(&name_a, &name_b)
     });
 
-    if video_files.len() > 1 {
-        // Регистронезависимое сравнение имени целевого файла для надежной работы в Windows
+    if media_files.len() > 1 {
+        // Case-insensitive comparison of the target filename for reliable Windows behavior
         let target_filename = target_path
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase())
             .unwrap_or_default();
 
         let target_idx =
-            video_files.iter().position(|p| {
+            media_files.iter().position(|p| {
                 let p_name = p
                     .file_name()
                     .map(|n| {
@@ -287,13 +302,13 @@ pub fn populate_folder_playlist(
                 }
                 let _ = mpv.command("playlist-clear");
             }
-            // Файлы, идущие ДО текущего по алфавиту, добавляем и перемещаем в начало плейлиста,
-            // сдвигая текущий файл на его корректный алфавитный индекс.
-            // Проверка поколения на каждой итерации: устаревшая задача обязана
-            // остановиться сразу, иначе её append'ы попадут в плейлист уже
-            // нового открытого файла.
+            let mut append_failures = 0u32;
+            // Files coming BEFORE the current one alphabetically are appended and moved to the start
+            // of the playlist, shifting the current file to its proper alphabetical index.
+            // Generation check on each iteration: a stale task must stop immediately,
+            // otherwise its appends would pollute the playlist of a newly opened file.
             for (k, f) in
-                video_files[..idx].iter().enumerate()
+                media_files[..idx].iter().enumerate()
             {
                 let _transition = super::dir_scan::lock_open_transition()?;
                 if current_open_generation() != generation {
@@ -302,23 +317,28 @@ pub fn populate_folder_playlist(
                 let safe_f = escape_mpv_path(
                     &f.to_string_lossy(),
                 );
-                let _ = mpv.command(&format!(
+                if mpv.command(&format!(
                     "loadfile \"{}\" append",
                     safe_f
-                ));
+                )).is_err() {
+                    append_failures += 1;
+                    continue;
+                }
                 let last_idx = k + 1;
-                let _ = mpv.command(&format!(
+                if mpv.command(&format!(
                     "playlist-move {} {}",
                     last_idx, k
-                ));
+                )).is_err() {
+                    append_failures += 1;
+                }
             }
-            // Устаревшая фоновая задача (открыли файл новее) дальше не идёт.
+            // Stale background task (a newer file was opened) stops here.
             if current_open_generation() != generation {
                 return Ok(());
             }
 
-            // Файлы, идущие ПОСЛЕ текущего по алфавиту, добавляем в конец плейлиста
-            for f in &video_files[(idx + 1)..] {
+            // Files coming AFTER the current one alphabetically are appended to the end of the playlist
+            for f in &media_files[(idx + 1)..] {
                 let _transition = super::dir_scan::lock_open_transition()?;
                 if current_open_generation() != generation {
                     return Ok(());
@@ -326,19 +346,52 @@ pub fn populate_folder_playlist(
                 let safe_f = escape_mpv_path(
                     &f.to_string_lossy(),
                 );
-                let _ = mpv.command(&format!(
+                if mpv.command(&format!(
                     "loadfile \"{}\" append",
                     safe_f
-                ));
+                )).is_err() {
+                    append_failures += 1;
+                }
+            }
+            if append_failures > 0 {
+                crate::logging::log_warn(
+                    "playlist",
+                    &format!(
+                        "folder playlist incomplete: {append_failures} file(s) failed to append in {}",
+                        parent.display()
+                    ),
+                );
             }
         }
     }
 
-    // Оповещаем интерфейс фронтенда об успешном формировании плейлиста
+    // Notify frontend UI that the playlist has been populated
     if let Some(app) = app {
         use tauri::Emitter;
         let _ = app.emit("playlist-updated", ());
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sibling_extension_matcher;
+    use std::path::Path;
+
+    #[test]
+    fn audio_target_selects_audio_siblings_only() {
+        let matcher = sibling_extension_matcher(Path::new(r"C:\Music\track01.FLAC"));
+        assert!(matcher("mp3"));
+        assert!(matcher("flac"));
+        assert!(!matcher("mkv"));
+    }
+
+    #[test]
+    fn video_target_selects_video_siblings_only() {
+        let matcher = sibling_extension_matcher(Path::new(r"D:\Anime\episode01.mkv"));
+        assert!(matcher("mp4"));
+        assert!(matcher("mkv"));
+        assert!(!matcher("flac"));
+    }
 }

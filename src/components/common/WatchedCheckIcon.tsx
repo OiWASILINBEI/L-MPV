@@ -1,22 +1,25 @@
 import React from "react";
 
 export interface WatchedCheckIconProps {
-  /** Размер квадратного SVG-контейнера в пикселях. По умолчанию 15. */
+  /** Square SVG container size in pixels. Default 15. */
   size?: number;
-  /** Толщина штриха линии галочки. По умолчанию 2.2. */
+  /** Checkmark line stroke width. Default 2.2. */
   strokeWidth?: number;
-  /** Дополнительные CSS-классы. */
+  /** Play stroke-draw entrance animation on mount. Default true. */
+  animate?: boolean;
+  /** Optional extra CSS classes. */
   className?: string;
 }
 
 /**
- * Иконка отметки просмотренного медиафайла («галочка»).
- * В отличие от Lucide Check обладает сбалансированными пропорциями высоты и ширины,
- * не выглядит приплюснутой и органично вписывается в строку плейлиста рядом с номером.
+ * Watched media file checkmark icon.
+ * Unlike Lucide Check, it has balanced height-to-width proportions,
+ * does not look squashed, and fits naturally into a playlist row beside the number.
  */
 export const WatchedCheckIcon: React.FC<WatchedCheckIconProps> = React.memo(({
   size = 15,
   strokeWidth = 2.2,
+  animate = true,
   className,
 }) => {
   return (
@@ -27,11 +30,13 @@ export const WatchedCheckIcon: React.FC<WatchedCheckIconProps> = React.memo(({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={`watched-check-icon ${className || ""}`.trim()}
+      className={`watched-check-icon${animate ? " watched-check-icon--draw" : ""} ${className || ""}`.trim()}
       style={{ display: "block", flexShrink: 0 }}
     >
       <path
         d="M2.75 8.5L6.25 12.25L13.5 4"
+        pathLength={1}
+        className={animate ? "watched-check-icon__stroke watched-check-icon__stroke--draw" : "watched-check-icon__stroke"}
         stroke="currentColor"
         strokeWidth={strokeWidth}
         strokeLinecap="round"

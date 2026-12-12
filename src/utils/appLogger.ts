@@ -18,9 +18,10 @@ const pendingLogQueue: QueuedLog[] = [];
 let isFlushingQueue = false;
 let flushTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let consecutiveFlushFailures = 0;
+let flushGiveUpWarned = false;
 
 /**
- * Проверка наличия Tauri IPC в текущем окружении браузера/WebView2.
+ * Checks whether Tauri IPC is available in the current browser/WebView2 environment.
  */
 function hasTauriRuntime(): boolean {
   return (
@@ -30,7 +31,7 @@ function hasTauriRuntime(): boolean {
 }
 
 /**
- * Сброс активного таймера повторной отправки очереди.
+ * Clears the active queue retry timer.
  */
 function clearScheduledFlush(): void {
   if (flushTimeoutId !== null) {
@@ -40,10 +41,19 @@ function clearScheduledFlush(): void {
 }
 
 /**
- * Планирует сброс буферизованных логов с экспоненциальной задержкой и ограничением числа попыток.
+ * Schedules flushing buffered logs with exponential backoff and retry limit.
  */
 function scheduleQueueFlush(): void {
-  if (flushTimeoutId !== null || consecutiveFlushFailures >= MAX_FLUSH_RETRIES) {
+  if (flushTimeoutId !== null) {
+    return;
+  }
+  if (consecutiveFlushFailures >= MAX_FLUSH_RETRIES) {
+    if (!flushGiveUpWarned) {
+      flushGiveUpWarned = true;
+      console.warn(
+        `[L-MPV] log flush gave up after ${MAX_FLUSH_RETRIES} retries, ${pendingLogQueue.length} entries still queued`,
+      );
+    }
     return;
   }
   const delayMs = Math.min(400 * (consecutiveFlushFailures + 1), 4000);
@@ -54,7 +64,7 @@ function scheduleQueueFlush(): void {
 }
 
 /**
- * Отправляет накопленные в памяти логи в бэкенд Rust строго в порядке FIFO при готовности IPC.
+ * Sends queued in-memory logs to the Rust backend in strict FIFO order once IPC is ready.
  */
 export async function flushPendingLogs(): Promise<void> {
   if (isFlushingQueue || !hasTauriRuntime() || pendingLogQueue.length === 0) {
@@ -71,6 +81,7 @@ export async function flushPendingLogs(): Promise<void> {
       });
       pendingLogQueue.shift();
       consecutiveFlushFailures = 0;
+      flushGiveUpWarned = false;
     }
   } catch {
     consecutiveFlushFailures += 1;
@@ -82,6 +93,9 @@ export async function flushPendingLogs(): Promise<void> {
 
 function enqueueLog(item: QueuedLog): void {
   if (pendingLogQueue.length >= MAX_QUEUED_LOGS) {
+    console.warn(
+      `[L-MPV] log queue full (${MAX_QUEUED_LOGS}), dropping oldest entry [${item.level}] [${item.context}]`,
+    );
     pendingLogQueue.shift();
   }
   pendingLogQueue.push(item);
@@ -89,7 +103,7 @@ function enqueueLog(item: QueuedLog): void {
 }
 
 /**
- * Запоминает ключ дедупликации с ограничением объёма кэша во избежание роста памяти.
+ * Stores a deduplication key with cache size limit to prevent unbounded memory growth.
  */
 function registerDedupKey(dedupKey: string): boolean {
   if (reportedDedupKeys.has(dedupKey)) return false;
@@ -104,9 +118,9 @@ function registerDedupKey(dedupKey: string): boolean {
 }
 
 /**
- * Запись диагностического сообщения фронтенда в единый файл `logs/error.log` через Rust IPC.
- * При передаче `dedupKey` дублирующие события в рамках одной сессии пропускаются.
- * Сохраняет строгий порядок FIFO и буферизует сообщения до готовности IPC.
+ * Writes a frontend diagnostic message to unified `logs/error.log` via Rust IPC.
+ * When `dedupKey` is provided, duplicate events within the same session are skipped.
+ * Preserves strict FIFO order and buffers messages until IPC is ready.
  */
 export function reportDiagnostic(
   level: DiagnosticLevel,
@@ -129,8 +143,8 @@ export function reportDiagnostic(
     return;
   }
 
-  // Сохраняем строгий хронологический порядок: если в очереди уже есть ранние логи,
-  // ставим новое сообщение в конец очереди и последовательно сбрасываем её.
+  // Preserve strict chronological order: if earlier logs are already queued,
+  // append the new message to the queue tail and flush sequentially.
   if (pendingLogQueue.length > 0 || isFlushingQueue) {
     enqueueLog({ level, context, message });
     void flushPendingLogs();
@@ -147,8 +161,8 @@ export function reportDiagnostic(
 }
 
 /**
- * Единоразовая проверка и мониторинг причин, по которым анимации UI и морф-иконок
- * не работают, несмотря на настройки по умолчанию.
+ * One-time check and monitoring of reasons why UI and morph icon animations
+ * are disabled despite default settings.
  */
 export function installMotionDiagnostics(): () => void {
   const checkAndReport = (): void => {
@@ -205,8 +219,8 @@ export function installMotionDiagnostics(): () => void {
 }
 
 /**
- * Установка глобальных перехватчиков необработанных JS-ошибок и отклонённых Promise
- * для сохранения сбоев WebView2 в `logs/error.log`. Возвращает функцию отписки.
+ * Installs global handlers for uncaught JS errors and unhandled promise rejections
+ * to persist WebView2 crashes to `logs/error.log`. Returns an unsubscribe function.
  */
 export function installGlobalFrontendErrorHandlers(): () => void {
   if (typeof window === "undefined") {

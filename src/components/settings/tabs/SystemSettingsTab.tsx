@@ -11,6 +11,7 @@ import {
   FileText,
   FolderOpen,
 } from "lucide-react";
+import { saveTextWithDialog } from "../../../utils/saveDialogExport";
 import { RefreshMorphIcon } from "../../common/RefreshMorphIcon";
 import { useTranslation } from "../../../i18n/LanguageContext";
 
@@ -24,11 +25,13 @@ import {
 export type { SystemDiagnosticsInfo } from "../lib/systemDiagnostics";
 import { CacheSettingsSection } from "../components/CacheSettingsSection";
 import { LoggingSettingsSection } from "../components/LoggingSettingsSection";
+import { AnalyticsSettingsSection } from "../components/AnalyticsSettingsSection";
 import { SystemDiagnosticsSummary } from "../components/SystemDiagnosticsSummary";
+import { buildDiagnosticsReportText } from "../components/diagnostics/formatDiagnostics";
 import { AccordionSection } from "../components/AccordionSection";
 import "../../../styles/modals/settings/settings-system.css";
 
-/** Отрисовывает вращающийся индикатор загрузки или статичную иконку действия. */
+/** Renders a spinning loading indicator or a static action icon. */
 function renderBusyIcon(
   loading: boolean,
   idleIcon: React.ReactElement,
@@ -37,8 +40,8 @@ function renderBusyIcon(
 }
 
 /**
- * Компактная вкладка «Система»: диагностический дашборд бинарников, DLL,
- * установленных движков ИИ, файловых ассоциаций и контекстного меню Windows Explorer.
+ * Compact "System" tab: diagnostic dashboard of binaries, DLLs,
+ * installed AI engines, file associations, and Windows Explorer context menu.
  */
 export function SystemSettingsTab(): React.ReactElement {
   const { dict, locale } = useTranslation();
@@ -113,49 +116,7 @@ export function SystemSettingsTab(): React.ReactElement {
 
   const copyReportToClipboard = useCallback(async () => {
     if (!diag) return;
-    const vramGb = (diag.gpu_vram_mb / 1024).toFixed(1);
-    const report = [
-      "========================================",
-      `=== L-MPV System Diagnostics Report ===`,
-      "========================================",
-      `Application: L-MPV v${diag.app_version} (${diag.app_arch})`,
-      `Mode: ${diag.is_portable ? "Portable" : "Installed"}`,
-      `OS: ${diag.os_name}${diag.os_build ? ` (build ${diag.os_build})` : ""}`,
-      `Exe Directory: ${diag.app_exe_dir}${diag.exe_dir_writable === false ? " [READ-ONLY]" : ""}`,
-      `WebView2: ${diag.webview2_version || "unknown"}`,
-      `Disk: ${diag.disk_free_mb} / ${diag.disk_total_mb} MB free`,
-      `Fonts: ${diag.fonts_builtin} built-in / ${diag.fonts_custom} custom`,
-      "",
-      `[Playback Engine - libmpv]`,
-      `Version: ${diag.libmpv_version}`,
-      `Available: ${diag.libmpv_available ? "YES" : "NO"}`,
-      `vf_animejanai filter: ${diag.libmpv_has_animejanai ? "COMPILED / PRESENT" : "NOT DETECTED"}`,
-      `File Path: ${diag.libmpv_path}`,
-      "",
-      `[Native Utilities]`,
-      `FFmpeg: ${diag.ffmpeg_version} (${diag.ffmpeg_available ? "Ready" : "Missing"})`,
-      `FFmpeg Path: ${diag.ffmpeg_path}`,
-      `MediaInfo: ${diag.mediainfo_version} (${diag.mediainfo_available ? "Ready" : "Missing"})`,
-      `MediaInfo Path: ${diag.mediainfo_path}`,
-      "",
-      `[Installed AI Inference Engines]`,
-      `aji Bridge (aji.dll): ${diag.aji_available ? "YES" : "NO"}`,
-      `TensorRT 11: ${diag.tensorrt_available ? "Installed" : "NO"}`,
-      `DirectML: ${diag.directml_available ? "Installed" : "NO"}`,
-      `ONNX Models in models/onnx: ${diag.models_count}`,
-      `Compiled TensorRT Engines (.engine): ${diag.compiled_engines_count}`,
-      "",
-      `[Graphics Hardware (GPU)]`,
-      `GPU: ${diag.gpu_name} (${diag.gpu_vendor})`,
-      `VRAM: ${diag.gpu_vram_mb} MB (~${vramGb} GB)`,
-      `Compute Architecture: ${diag.gpu_sm_arch}`,
-      `Recommended AI Backend: ${diag.gpu_recommended_backend}`,
-      `TensorRT Acceleration: ${diag.gpu_supports_tensorrt ? "Supported" : "Not supported"}`,
-      "",
-      `[Windows Shell Integration]`,
-      `Explorer Context Menu ("L-MPV MediaInfo"): ${isContextMenuRegistered ? "Registered" : "Not registered"}`,
-      "========================================",
-    ].join("\n");
+    const report = buildDiagnosticsReportText(diag, isContextMenuRegistered);
 
     try {
       await navigator.clipboard.writeText(report);
@@ -265,7 +226,7 @@ export function SystemSettingsTab(): React.ReactElement {
 
   const i = dict.settings.integrationFields;
   const f = dict.settings.systemFields;
-  const [openIntegration, setOpenIntegration] = useState<"diagnostics" | "cache" | "logging" | "files" | "explorer" | null>(null);
+  const [openIntegration, setOpenIntegration] = useState<"diagnostics" | "analytics" | "cache" | "logging" | "files" | "explorer" | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [logFilter, setLogFilter] = useState<"all" | "ok" | "warn" | "error">("all");
   useEffect(() => {
@@ -279,16 +240,21 @@ export function SystemSettingsTab(): React.ReactElement {
     return integrationLogs.filter((line) => line.includes(needle));
   }, [integrationLogs, logFilter]);
 
-  const downloadReport = useCallback(() => {
+  const downloadReport = useCallback(async () => {
     if (!diag) return;
-    const blob = new Blob([JSON.stringify(diag, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `l-mpv-diagnostics-${diag.app_version}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, [diag]);
+    try {
+      await saveTextWithDialog({
+        title: f.btnDownloadReport,
+        defaultFileName: `l-mpv-diagnostics-${diag.app_version}.json`,
+        filterName: "JSON (*.json)",
+        extensions: ["json"],
+        content: JSON.stringify(diag, null, 2),
+      });
+    } catch (e) {
+      if (!isMountedRef.current) return;
+      setIntegrationLogs((prev) => [...prev, `[ERROR] ${String(e)}`]);
+    }
+  }, [diag, f.btnDownloadReport]);
 
   const copyReportJson = useCallback(async () => {
     if (!diag) return;
@@ -344,6 +310,10 @@ export function SystemSettingsTab(): React.ReactElement {
         </button>
       </>} />
       </AccordionSection>
+      <AnalyticsSettingsSection
+        open={openIntegration === "analytics"}
+        onToggle={() => setOpenIntegration((current) => current === "analytics" ? null : "analytics")}
+      />
       <CacheSettingsSection open={openIntegration === "cache"}
         onToggle={() => setOpenIntegration(current => current === "cache" ? null : "cache")}
         folderAction={<button type="button" className="system-cache-tool" onClick={openCacheFolder} disabled={!diag}>
@@ -385,10 +355,7 @@ export function SystemSettingsTab(): React.ReactElement {
           setOpenIntegration((current) => current === "explorer" ? null : "explorer");
           void checkContextMenuStatus();
         }}
-        icon={<FileText size={16} />} title={i.cmenuTitle}
-        badge={isContextMenuRegistered !== null ? <span className="system-settings__badge" data-active={isContextMenuRegistered}>
-          {isContextMenuRegistered ? i.cmenuActive : i.cmenuInactive}
-        </span> : undefined}>
+        icon={<FileText size={16} />} title={i.cmenuTitle}>
         <p className="system-settings__description">{i.cmenuSubtitle}</p>
         <div className="system-settings__actions">
           <button type="button" disabled={busy} onClick={handleRegisterContextMenu}

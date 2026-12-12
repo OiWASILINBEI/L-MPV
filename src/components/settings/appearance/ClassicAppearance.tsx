@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type CSSProperties } from "react";
 import { Aperture, SlidersHorizontal, Sparkles } from "lucide-react";
-import { useTranslation } from "../../i18n/LanguageContext";
-import { AppearanceSetting } from "../../components/settings/appearance/AppearanceSetting";
+import { useTranslation } from "../../../i18n/LanguageContext";
+import { AppearanceSetting } from "./AppearanceSetting";
 import {
   DEFAULT_GLASS_BLUR,
   DEFAULT_GLASS_DISPERSION,
@@ -15,9 +15,9 @@ import {
   saveGlassDispersion,
   saveGlassRefraction,
   subscribePlayerTheme,
-} from "./preferences";
+} from "../../../theme/liquidGlass/preferences";
 
-/** Ползунок силы размытия стекла для темы Liquid Glass. */
+/** Glass blur intensity slider for the Liquid Glass theme. */
 export function GlassBlurSetting() {
   const { dict } = useTranslation();
   const labels = dict.settings.appearance;
@@ -50,7 +50,7 @@ export function GlassBlurSetting() {
   );
 }
 
-/** Ползунок степени оптического преломления (0–10) для темы Liquid Glass. */
+/** Optical refraction level slider (0–10) for the Liquid Glass theme. */
 export function GlassRefractionSetting() {
   const { dict } = useTranslation();
   const labels = dict.settings.appearance;
@@ -85,7 +85,7 @@ export function GlassRefractionSetting() {
   );
 }
 
-/** Ползунок степени хроматической дисперсии (0–10) для темы Liquid Glass. */
+/** Chromatic dispersion level slider (0–10) for the Liquid Glass theme. */
 export function GlassDispersionSetting() {
   const { dict } = useTranslation();
   const labels = dict.settings.appearance;

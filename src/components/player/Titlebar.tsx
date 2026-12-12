@@ -1,11 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useMemo, memo, useState, useEffect } from "react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import {
   Minus,
   X,
 } from "lucide-react";
 import { WindowMaximizeMorphIcon } from "../common/WindowMaximizeMorphIcon";
+import { useMotionAllowed } from "../motion/useMotionAllowed";
 import { usePlayerState } from "../../contexts/PlayerStateContext";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { TimeDisplay } from "./TimeDisplay";
@@ -22,23 +25,23 @@ import {
 } from "../../utils/timeFormatUtils";
 
 interface TitlebarProps {
-  /** Заголовок окна плеера. */
+  /** Player window title. */
   title: string;
-  /** Название файла (строго по центру). */
+  /** File name (strictly centered). */
   mediaTitle?: string;
 }
 
 /**
- * Кастомная титульная панель окна.
+ * Custom window titlebar.
  *
- * Заменяет стандартную системную рамку Windows.
- * Поддерживает перетаскивание окна (drag) и кнопки
- * свернуть / развернуть / закрыть.
+ * Replaces the standard Windows system frame.
+ * Supports window dragging and minimize / maximize / close buttons.
  */
 export const Titlebar = memo(function Titlebar({ title, mediaTitle }: TitlebarProps) {
   const appWindow = useMemo(() => getCurrentWindow(), []);
   const { isFullscreen, toggleFullscreen, hasMedia, mediaInfo } = usePlayerState();
   const { dict, locale } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const [timePosition, setTimePosition] = useState<TimeDisplayPosition>(() => getSavedTimePosition());
   const [timeFormat, setTimeFormat] = useState<TimeFormatMode>(() => getSavedTimeFormat());
   const [isMaximized, setIsMaximized] = useState(false);
@@ -122,7 +125,7 @@ export const Titlebar = memo(function Titlebar({ title, mediaTitle }: TitlebarPr
   }, [appWindow, isFullscreen, toggleFullscreen]);
 
   const handleClose = useCallback(async () => {
-    // Сохраняем актуальную позицию воспроизведения из MPV на диск перед закрытием
+    // Save current playback position from MPV to disk before closing
     await invoke("save_current_position").catch(() => {});
     appWindow.close();
   }, [appWindow]);
@@ -131,26 +134,36 @@ export const Titlebar = memo(function Titlebar({ title, mediaTitle }: TitlebarPr
 
   return (
     <div className="titlebar" data-tauri-drag-region={dragAttr}>
-      {/* Левая часть: логотип L-MPV */}
+      {/* Left section: L-MPV logo */}
       <div className="titlebar__left" data-tauri-drag-region={dragAttr}>
         <span className="titlebar__title" data-tauri-drag-region={dragAttr}>
           {title}
         </span>
       </div>
 
-      {/* Центральная часть: Название видеофайла */}
+      {/* Center section: Video filename */}
       {mediaTitle && (
         <div className="titlebar__center" data-tauri-drag-region={dragAttr}>
-          <span
-            className="titlebar__filename"
-            data-tauri-drag-region={dragAttr}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.span
+              key={mediaTitle}
+              className="titlebar__filename"
+              data-tauri-drag-region={dragAttr}
+              initial={{ opacity: 0, y: motionAllowed ? 7 : 0 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: motionAllowed ? -7 : 0 }}
+              transition={{
+                duration: motionAllowed ? 0.22 : 0,
+                ease: [0.22, 1, 0.36, 1],
+              }}
             >
-            {mediaTitle}
-          </span>
+              {mediaTitle}
+            </m.span>
+          </AnimatePresence>
         </div>
       )}
 
-      {/* Правая часть: Время и кнопки окна */}
+      {/* Right section: Time and window buttons */}
       <div className="titlebar__right">
         {timePosition === "titlebar" && hasMedia && (
           <TimeDisplay

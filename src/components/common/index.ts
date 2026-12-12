@@ -1,5 +1,5 @@
 // ─── L-MPV · Shared presentational components ─────────────────────────
-// Переиспользуемые презентационные компоненты без привязки к конкретной модалке.
+// Reusable presentational components not tied to a specific modal.
 export { MarkdownRenderer } from "./MarkdownRenderer";
 export {
   LiquidProgressFill,
@@ -43,3 +43,16 @@ export {
   PlayingEqualizerBars,
   type PlayingEqualizerBarsProps,
 } from "./PlayingEqualizerBars";
+export {
+  ExportCheckMorphIcon,
+  type ExportCheckMorphIconProps,
+} from "./ExportCheckMorphIcon";
+export {
+  ExpandCornersMorphIcon,
+  type ExpandCornersMorphIconProps,
+} from "./ExpandCornersMorphIcon";
+export {
+  CollapseAllMorphIcon,
+  type CollapseAllMorphIconProps,
+} from "./CollapseAllMorphIcon";
+export { RollingDigits } from "./RollingDigits";

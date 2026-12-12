@@ -1,8 +1,8 @@
-//! Менеджер взаимодействия с библиотекой libmpv.
+//! libmpv interaction manager.
 //!
-//! Данный модуль инкапсулирует работу с нативной
-//! библиотекой mpv-2.dll (или mpv-1.dll), загружая её
-//! динамически в рантайме.
+//! This module encapsulates working with the native
+//! mpv-2.dll (or mpv-1.dll) library, loading it
+//! dynamically at runtime.
 
 use libloading::{Library, Symbol};
 use std::ffi::{CStr, CString};
@@ -16,8 +16,11 @@ use crate::audio_filter::{audio_filter_chain, AudioNormalizeMode};
 pub(crate) mod preview;
 mod preview_image;
 mod frame_capture;
+mod screenshot;
+mod track_queries;
+mod video_pipeline;
 
-// ─── Определения FFI для libmpv C API ───────────────────
+// ─── FFI definitions for libmpv C API ───────────────────
 
 #[repr(C)]
 #[allow(dead_code)]
@@ -66,145 +69,13 @@ pub struct MpvNode {
     pub format: MpvFormat,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MpvRawFrame {
-    pub width: usize,
-    pub height: usize,
-    pub stride: isize,
-    pub format: String,
-    pub data: Vec<u8>,
-}
-
-/// Статус сконфигурированного видеовыхода.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VideoOutputStatus {
-    /// Фактическая ширина видеовыхода после фильтров и коррекции пропорций.
-    pub width: i64,
-    /// Фактическая высота видеовыхода после фильтров и коррекции пропорций.
-    pub height: i64,
-    /// Есть ли видеодорожка в списке дорожек (`None` — список ещё пуст).
-    pub video_track: Option<bool>,
-    /// Выбрана ли видеодорожка (`vid` не равен `no`).
-    pub has_video: bool,
-    /// Относятся ли размеры к ожидаемому файлу и готов ли видеовыход.
-    pub ready: bool,
-}
-
-fn positive_video_dimension(value: f64) -> i64 {
-    if value.is_finite() && value > 0.0 {
-        value as i64
-    } else {
-        0
-    }
-}
-
-fn video_output_status_from_properties(
-    expected_path: &str,
-    observed_path: &str,
-    video_track_present: Option<bool>,
-    video_track: &str,
-    output_width: f64,
-    output_height: f64,
-) -> VideoOutputStatus {
-    let normalized_track = video_track.trim();
-    let has_video =
-        !normalized_track.is_empty() && normalized_track != "no";
-    let norm_expected = expected_path.replace('\\', "/");
-    let norm_observed = observed_path.replace('\\', "/");
-    let path_matches = !norm_expected.trim().is_empty()
-        && norm_observed.trim().eq_ignore_ascii_case(norm_expected.trim());
-    let width = positive_video_dimension(output_width);
-    let height = positive_video_dimension(output_height);
-    VideoOutputStatus {
-        width,
-        height,
-        video_track: video_track_present,
-        has_video,
-        ready: path_matches
-            && video_track_present == Some(true)
-            && has_video
-            && width > 0
-            && height > 0,
-    }
-}
-
-pub fn copy_bgr0_frame(
-    data: &[u8],
-    width: usize,
-    height: usize,
-    stride: isize,
-) -> Result<Vec<u8>, String> {
-    if width == 0 || height == 0 {
-        return Err("screenshot-raw вернул пустой кадр".to_string());
-    }
-    if stride < 0 {
-        return Err("screenshot-raw вернул отрицательный stride".to_string());
-    }
-    let source_row_bytes = width
-        .checked_mul(4)
-        .ok_or_else(|| "Переполнение размера строки screenshot-raw".to_string())?;
-    let output_row_bytes = width
-        .checked_mul(3)
-        .ok_or_else(|| "Переполнение размера BGR0".to_string())?;
-    let stride_abs = stride
-        .checked_abs()
-        .ok_or_else(|| "Некорректный stride screenshot-raw".to_string())?
-        as usize;
-    if stride_abs < source_row_bytes {
-        return Err(format!(
-            "stride {} меньше BGR0 строки {}",
-            stride, source_row_bytes
-        ));
-    }
-    let required = if height == 1 {
-        source_row_bytes
-    } else {
-        (height - 1)
-            .checked_mul(stride_abs)
-            .and_then(|value| value.checked_add(source_row_bytes))
-            .ok_or_else(|| "Переполнение границ screenshot-raw".to_string())?
-    };
-    if data.len() < required {
-        return Err(format!(
-            "screenshot-raw data: {} байт, требуется {}",
-            data.len(),
-            required
-        ));
-    }
-    let capacity = output_row_bytes
-        .checked_mul(height)
-        .ok_or_else(|| "Переполнение owned BGR0".to_string())?;
-    let mut result = Vec::new();
-    result
-        .try_reserve(capacity)
-        .map_err(|_| "Недостаточно памяти для owned BGR0".to_string())?;
-    for row in 0..height {
-        let row_start = row
-            .checked_mul(stride_abs)
-            .ok_or_else(|| "Переполнение смещения screenshot-raw".to_string())?;
-        let row_end = row_start
-            .checked_add(source_row_bytes)
-            .ok_or_else(|| "Переполнение границы строки screenshot-raw".to_string())?;
-        if row_end > data.len() {
-            return Err("screenshot-raw вышел за границы data".to_string());
-        }
-        for pixel in 0..width {
-            let source = row_start + pixel * 4;
-            result.push(data[source]);
-            result.push(data[source + 1]);
-            result.push(data[source + 2]);
-        }
-    }
-    Ok(result)
-}
-
 
 #[repr(C)]
 struct MpvHandle {
     _private: [u8; 0],
 }
 
-// ─── Динамически загружаемые функции ─────────────────────
+// ─── Dynamically loaded functions ────────────────────────
 struct MpvApi {
     _lib: Library,
     create: Symbol<'static, unsafe extern "C" fn() -> *mut MpvHandle>,
@@ -374,25 +245,19 @@ impl Drop for MpvNodeResultGuard<'_> {
     }
 }
 
-/// Безопасная обёртка над контекстом mpv.
-#[derive(Clone, Default)]
-struct CachedTrackInfo {
-    path: String,
-    count: i64,
-    video_present: Option<bool>,
-}
 
 pub struct MpvManager {
     handle: Mutex<*mut MpvHandle>,
     api: MpvApi,
-    track_cache: Mutex<Option<CachedTrackInfo>>,
+    track_cache: Mutex<Option<track_queries::CachedTrackInfo>>,
+    ai_upscale_active: std::sync::atomic::AtomicBool,
 }
 
 unsafe impl Send for MpvManager {}
 unsafe impl Sync for MpvManager {}
 
 impl MpvManager {
-    /// Загрузка API из первой доступной библиотеки mpv.
+    /// Loads the API from the first available mpv library.
     unsafe fn load_mpv_api(portable_dir: &Path) -> Result<MpvApi, String> {
         let dll_names = ["libmpv-2.dll", "mpv-2.dll", "libmpv-1.dll", "mpv-1.dll"];
         for dll_name in &dll_names {
@@ -414,7 +279,7 @@ impl MpvManager {
             .to_string())
     }
 
-    /// Создание нового экземпляра менеджера mpv.
+    /// Creates a new mpv manager instance.
     pub fn new(portable_dir: &Path, saved_settings: &crate::commands::AppSettings) -> Result<Self, String> {
         unsafe {
             let api = Self::load_mpv_api(portable_dir)?;
@@ -424,7 +289,7 @@ impl MpvManager {
                 return Err("Ошибка создания контекста mpv".to_string());
             }
 
-            // Путь к локальной конфигурации для портативности
+            // Path to local configuration for portability
             let config_dir = portable_dir.join("config").to_string_lossy().to_string();
             Self::set_option(&api, handle, "config", "yes");
             Self::set_option(&api, handle, "config-dir", &config_dir);
@@ -440,7 +305,7 @@ impl MpvManager {
                 Self::set_option(&api, handle, "script-opts-append", &opt);
             }
 
-            // Портативные каталоги кэша: GPU-шейдеры и 3D LUT калибровки цвета
+            // Portable cache directories: GPU shaders and 3D color calibration LUTs
             let cache_dir = portable_dir.join("data").join("cache");
             let shader_cache_dir = cache_dir.join("shaders");
             let icc_cache_dir = cache_dir.join("icc");
@@ -465,31 +330,18 @@ impl MpvManager {
                 &icc_cache_path,
             );
 
-            // Портативный каталог сохранения состояния просмотра (watch-later)
-            let watch_later_dir = cache_dir.join("watch_later");
-            let _ = std::fs::create_dir_all(&watch_later_dir);
-            let watch_later_path = watch_later_dir
-                .to_string_lossy()
-                .replace('\\', "/");
-            Self::set_option(
-                &api,
-                handle,
-                "watch-later-directory",
-                &watch_later_path,
-            );
-
-            // Настройка логирования MPV в актуальный каталог логов (сохраняет только ошибки)
+            // Configure MPV logging to the current logs directory (saves errors only)
             let log_file = crate::logging::get_logs_dir()
                 .join("mpv.log")
                 .to_string_lossy()
                 .to_string();
             Self::set_option(&api, handle, "log-file", &log_file);
-            // Фильтр апскейлинга пишет диагностику на уровне verbose ([v][animejanai]):
-            // без этого отказ/бездействие фильтра невидимы («в логах пусто»).
-            // Остальные модули по-прежнему только ошибки, чтобы лог не пух.
+            // Upscaling filter writes diagnostics at verbose level ([v][animejanai]):
+            // without this, filter failure/inactivity is invisible ("logs are empty").
+            // Other modules still log errors only to keep the log from bloating.
             Self::set_option(&api, handle, "msg-level", "all=error,vf=v,animejanai=v,aji=v");
 
-            // Путь к скриншотам (восстановление из config/settings.json)
+            // Screenshot path (restored from config/settings.json)
             let screenshots_dir = saved_settings
                 .screenshot_directory
                 .clone()
@@ -503,9 +355,9 @@ impl MpvManager {
             Self::set_option(&api, handle, "screenshot-format", "png");
             // Use the video's basename and the first free number; mpv avoids overwrites.
             Self::set_option(&api, handle, "screenshot-template", "%F-%#04n");
-            // Скриншоты HDR/Dolby Vision: конвертировать в sRGB с тонмаппингом
-            // вместо сохранения native BT.2020/ST.2084 (иначе в SDR-просмотрщиках
-            // кадр выглядит пересвеченным). Полное разрешение кадра сохраняется.
+            // HDR/Dolby Vision screenshots: convert to sRGB with tone mapping
+            // instead of saving native BT.2020/ST.2084 (otherwise in SDR viewers
+            // the frame looks overexposed). Full frame resolution is preserved.
             Self::set_option(&api, handle, "screenshot-tag-colorspace", "no");
 
 
@@ -513,16 +365,16 @@ impl MpvManager {
             Self::set_option(&api, handle, "gpu-api", "d3d11,auto");
             Self::set_option(&api, handle, "hwdec", "auto-safe");
 
-            // Отключаем консольный терминал для исключения паразитного ввода-вывода
+            // Disable console terminal to avoid spurious I/O
             Self::set_option(&api, handle, "terminal", "no");
 
-            // ─── HDR поддержка ──────────────────────────
+            // ─── HDR support ────────────────────────────
             Self::set_option(&api, handle, "target-colorspace-hint", "yes");
             Self::set_option(&api, handle, "tone-mapping", "auto");
             Self::set_option(&api, handle, "hdr-compute-peak", "yes");
             Self::set_option(&api, handle, "gamut-mapping-mode", "perceptual");
 
-            // ─── Оптимизация фона и буфера ────────────────
+            // ─── Background and buffer optimization ───────
             Self::set_option(&api, handle, "background-color", "#000000");
             Self::set_option(&api, handle, "border-background", "color");
             Self::set_option(&api, handle, "demuxer-max-bytes", "500MiB");
@@ -542,29 +394,29 @@ impl MpvManager {
             Self::set_option(&api, handle, "cache-pause-initial", "no");
             Self::set_option(&api, handle, "cache-pause-wait", "1");
             Self::set_option(&api, handle, "demuxer-max-back-bytes", "32MiB");
-            // Разрешаем пропуск промежуточных кадров при перемотке
+            // Allow dropping intermediate frames during seeking
             Self::set_option(&api, handle, "hr-seek-framedrop", "yes");
             Self::set_option(&api, handle, "cache-pause", "yes");
 
-            // ─── Качественный отзывчивый звук (WASAPI) ───
-            Self::set_option(&api, handle, "ao", "wasapi"); // Высококачественный драйвер Windows WASAPI
-            Self::set_option(&api, handle, "audio-buffer", "0.2"); // Отзывчивый размер буфера для плавной перемотки
-            Self::set_option(&api, handle, "audio-channels", "auto-safe"); // Автоопределение каналов оборудования
-            Self::set_option(&api, handle, "audio-pitch-correction", "yes"); // Сохранение тональности при изменении скорости
-            Self::set_option(&api, handle, "audio-normalize-downmix", "yes"); // Защита от клиппинга при даунмиксе, включая отключённый лимитер
-            Self::set_option(&api, handle, "gapless-audio", "yes"); // Сохранять аудиовывод открытым между совместимыми треками
-            Self::set_option(&api, handle, "volume-max", "150.0"); // Максимальная громкость с софтверным усилением (до 150%)
+            // ─── High-quality responsive audio (WASAPI) ─
+            Self::set_option(&api, handle, "ao", "wasapi"); // High-quality Windows WASAPI driver
+            Self::set_option(&api, handle, "audio-buffer", "0.2"); // Responsive buffer size for smooth seeking
+            Self::set_option(&api, handle, "audio-channels", "auto-safe"); // Auto-detect hardware channels
+            Self::set_option(&api, handle, "audio-pitch-correction", "yes"); // Preserve pitch when changing speed
+            Self::set_option(&api, handle, "audio-normalize-downmix", "yes"); // Prevent clipping on downmix, even with limiter disabled
+            Self::set_option(&api, handle, "gapless-audio", "yes"); // Keep audio output open between compatible tracks
+            Self::set_option(&api, handle, "volume-max", "150.0"); // Maximum volume with software boost (up to 150%)
 
-            // ─── Sinc-ресемплинг и высокочастотный треугольный дизеринг ───
+            // ─── Sinc resampling and high-frequency triangular dithering ───
             Self::set_option(&api, handle, "audio-resample-filter-size", "32");
             Self::set_option(&api, handle, "audio-resample-phase-shift", "14");
             Self::set_option(&api, handle, "audio-resample-linear", "yes");
-            Self::set_option(&api, handle, "audio-resample-cutoff", "0.97"); // Относительная частота среза ресемплера
-            Self::set_option(&api, handle, "audio-swresample-o", "dither_method=triangular_hp"); // Высокочастотный треугольный дизеринг
+            Self::set_option(&api, handle, "audio-resample-cutoff", "0.97"); // Relative resampler cutoff frequency
+            Self::set_option(&api, handle, "audio-swresample-o", "dither_method=triangular_hp"); // High-frequency triangular dithering
 
 
-            // ─── Приоритет процесса и мультимедиа-планировщик Windows (MMCSS) ───
-            // Защита от микрофризов и дропов кадров из-за фоновых задач ОС (Defender, индексация и т.д.)
+            // ─── Process priority and Windows Multimedia Class Scheduler (MMCSS) ───
+            // Protects against micro-stutters and frame drops from OS background tasks (Defender, indexing, etc.)
             let priority = saved_settings
                 .process_priority
                 .as_deref()
@@ -573,10 +425,10 @@ impl MpvManager {
             Self::set_option(&api, handle, "priority", priority);
             Self::set_option(&api, handle, "vo-mmcss-profile", "Playback");
 
-            // ─── Гарантированная A/V-синхронизация при старте ───
-            // Явно фиксируем дефолты, чтобы пользовательский mpv.conf не смог
-            // их переопределить и сломать синхронизацию при открытии файла.
-            Self::set_option(&api, handle, "initial-audio-sync", "yes"); // Ждать выровненного A/V перед первым кадром
+            // ─── Guaranteed A/V sync on startup ───
+            // Explicitly pin defaults so user mpv.conf cannot override
+            // them and break sync when opening a file.
+            Self::set_option(&api, handle, "initial-audio-sync", "yes"); // Wait for aligned A/V before the first frame
             let use_display_sync = saved_settings
                 .ui
                 .player_interface_theme
@@ -591,70 +443,75 @@ impl MpvManager {
                 } else {
                     "audio"
                 },
-            ); // В теме Liquid Glass рендер синхронизируется с частотой монитора
+            ); // In Liquid Glass mode, rendering is synchronized with the monitor refresh rate
             Self::set_option(
                 &api,
                 handle,
                 "blend-subtitles",
                 if use_display_sync { "yes" } else { "no" },
-            ); // В теме Liquid Glass субтитры композитятся до OUTPUT-шейдера стекла, оставаясь под стеклянными окнами
-            Self::set_option(&api, handle, "interpolation", "no"); // Сохраняем оригинальную плавность кадров без интерполяции
-            Self::set_option(&api, handle, "hr-seek", "yes"); // Точный seek для идеальной синхронизации аудио и видео после перемотки (и при старте с позиции)
+            ); // In Liquid Glass mode, subtitles are composited before the glass OUTPUT shader, staying under glass windows
+            Self::set_option(&api, handle, "interpolation", "no"); // Preserve original frame cadence without interpolation
+            Self::set_option(&api, handle, "hr-seek", "yes"); // Precise seek for ideal audio/video sync after seeking (and when resuming from a position)
 
-            // ─── Субтитры и экранные надписи (Pristine Subtitle & Signs Rendering) ───
-            // Гарантируем 100% аутентичное, неискажённое отображение авторских субтитров,
-            // экранных надписей (signs), караоке и векторных элементов тайпсеттинга:
+            // ─── Subtitles and on-screen signs (Pristine Subtitle & Signs Rendering) ───
+            // Guarantees 100% authentic, undistorted rendering of authored subtitles,
+            // on-screen signs, karaoke, and vector typesetting elements:
             Self::set_option(&api, handle, "demuxer-mkv-subtitle-preroll", "yes");
-            // Отключаем встроенный автопоиск дорожек mpv, чтобы исключить неконтролируемый
-            // подхват и автоматическую активацию внешних файлов субтитров и звука.
-            // Управление загрузкой внешних файлов осуществляется строго через L-MPV с учётом настройки auto_load_tracks.
+            // Disable built-in mpv track auto-detection to prevent uncontrolled
+            // pickup and automatic activation of external subtitle and audio files.
+            // External file loading is strictly managed by L-MPV based on the auto_load_tracks setting.
             Self::set_option(&api, handle, "sub-auto", "no");
             Self::set_option(&api, handle, "audio-file-auto", "no");
-            // 1. Ограничение границами кадра: исключает вылезание на поля леттербокса/пилларбокса и блюр
+            // 1. Constrain to frame boundaries: prevents spilling into letterbox/pillarbox bars and blur
             Self::set_option(&api, handle, "sub-ass-force-margins", "no");
             Self::set_option(&api, handle, "sub-use-margins", "no");
-            // 2. Запрет искажающих оверрайдов: отображать субтитры ровно так, как задал автор/тайпсеттер
-            Self::set_option(&api, handle, "sub-ass-override", "no");
-            // 3. Защита экранных надписей: надписи сохраняют оригинальный масштаб 1:1 с объектами в кадре
+            // 2. Positioning without font replacement: `sub-pos` applies to ASS
+            // layout (required for the UI-avoidance lift) without forcing the
+            // user's plain-text fonts/colors onto authored styles.
+            // Must stay `yes` permanently: toggling it at runtime re-inits the
+            // ASS renderer (UPDATE_SUB_HARD) and drops the live event, so
+            // positioned signs never come back on pause (issue #44).
+            Self::set_option(&api, handle, "sub-ass-override", "yes");
+            // 3. Protect on-screen signs: signs keep their original 1:1 scale relative to frame objects
             Self::set_option(&api, handle, "sub-scale-signs", "no");
-            // 4. Субпиксельная точность без искажения глифов: отключение хинтинга для векторной графики
+            // 4. Subpixel precision without glyph distortion: disable hinting for vector graphics
             Self::set_option(&api, handle, "sub-ass-hinting", "none");
-            // 5. Использование оригинальных встроенных шрифтов из контейнера MKV
+            // 5. Use original embedded fonts from the MKV container
             Self::set_option(&api, handle, "embeddedfonts", "yes");
-            // 6. Продвинутый шейпер HarfBuzz для лигатур, кернинга и сложных скриптов
+            // 6. Advanced HarfBuzz shaper for ligatures, kerning, and complex scripts
             Self::set_option(&api, handle, "sub-ass-shaper", "harfbuzz");
-            // 7. Защита графических субтитров (PGS/VobSub) от геометрического растяжения
+            // 7. Protect image-based subtitles (PGS/VobSub) from geometric stretching
             Self::set_option(&api, handle, "stretch-image-subs-to-screen", "no");
             Self::set_option(&api, handle, "stretch-dvd-subs", "no");
 
-            // ─── Поведение при конце файла ──────────────
+            // ─── End-of-file behavior ────────────────────
             Self::set_option(&api, handle, "keep-open", "yes");
 
-            // ─── Масштабирование и эталонная цветопередача без искажений ───
+            // ─── Scaling and reference color reproduction without distortion ───
             Self::set_option(&api, handle, "auto-window-resize", "no");
-            Self::set_option(&api, handle, "scaler-resizes-only", "yes"); // 1:1 без фильтрации при совпадении разрешений
+            Self::set_option(&api, handle, "scaler-resizes-only", "yes"); // 1:1 without filtering when resolutions match
             Self::set_option(&api, handle, "scale", "spline36");
             Self::set_option(&api, handle, "cscale", "spline36");
             Self::set_option(&api, handle, "dscale", "mitchell");
             Self::set_option(&api, handle, "correct-downscaling", "yes");
             Self::set_option(&api, handle, "linear-downscaling", "yes");
-            Self::set_option(&api, handle, "sigmoid-upscaling", "yes"); // Подавление ореолов контрастных границ без мыла
-            Self::set_option(&api, handle, "sharpen", "0"); // Нулевая искусственная резкость
+            Self::set_option(&api, handle, "sigmoid-upscaling", "yes"); // Suppress ringing on high-contrast edges without softness
+            Self::set_option(&api, handle, "sharpen", "0"); // Zero artificial sharpening
             Self::set_option(&api, handle, "brightness", "0");
             Self::set_option(&api, handle, "contrast", "0");
             Self::set_option(&api, handle, "saturation", "0");
             Self::set_option(&api, handle, "gamma", "0");
             Self::set_option(&api, handle, "hue", "0");
-            Self::set_option(&api, handle, "deband", "no"); // Отключаем дебандинг для 0% просадок FPS при обычном воспроизведении
+            Self::set_option(&api, handle, "deband", "no"); // Disable debanding for 0% FPS drop during normal playback
 
-            // ─── Переопределение пользовательскими настройками поверх дефолтов ───
-            // Блок должен стоять последним, чтобы затирать любой дефолт выше.
+            // ─── User settings overrides on top of defaults ───
+            // This block must come last so it overrides any default above.
 
-            // Тонемаппинг HDR
+            // HDR tone mapping
             if let Some(ref mapping) = saved_settings.tone_mapping {
                 Self::set_option(&api, handle, "tone-mapping", mapping);
             }
-            // Восстановление контраста HDR
+            // HDR contrast recovery
             if let Some(recovery) = saved_settings.hdr_contrast_recovery {
                 Self::set_option(
                     &api, handle,
@@ -662,11 +519,11 @@ impl MpvManager {
                     &format!("{:.2}", recovery),
                 );
             }
-            // Глубина дизеринга (дефолт auto выставлен mpv автоматически)
+            // Dither depth (default auto is set automatically by mpv)
             if let Some(ref depth) = saved_settings.dither_depth {
                 Self::set_option(&api, handle, "dither-depth", depth);
             }
-            // Бандинг: настраиваем параметры пресета и включаем только при opt-in
+            // Debanding: configure preset parameters and enable only on opt-in
             let preset = saved_settings.deband_preset.as_deref().unwrap_or("balanced");
             let (iters, thresh, range, grain) = Self::deband_preset_values(preset);
             Self::set_option(&api, handle, "deband-iterations", &iters.to_string());
@@ -676,7 +533,7 @@ impl MpvManager {
             if saved_settings.deband_enabled.unwrap_or(false) {
                 Self::set_option(&api, handle, "deband", "yes");
             }
-            // Деинтерлейсинг (базовые режимы до initialize; yadif/yadif2x применяются после initialize через vf @deint)
+            // Deinterlacing (basic modes before initialize; yadif/yadif2x are applied after initialize via vf @deint)
             if let Some(ref mode) = saved_settings.deinterlace_mode {
                 match mode.as_str() {
                     "no" | "auto" => Self::set_option(&api, handle, "deinterlace", mode),
@@ -684,13 +541,13 @@ impl MpvManager {
                     _ => {}
                 }
             }
-            // Аппаратное декодирование
+            // Hardware decoding
             if let Some(ref mode) = saved_settings.hwdec_mode {
                 if matches!(mode.as_str(), "auto-safe" | "auto-copy" | "no") {
                     Self::set_option(&api, handle, "hwdec", mode);
                 }
             }
-            // Нормализация громкости и защита от перегруза звука (пиковый лимитер)
+            // Loudness normalization and audio clipping protection (peak limiter)
             let limiter_on = saved_settings.audio_limiter_enabled.unwrap_or(true);
             let normalize_raw = saved_settings
                 .audio_normalize
@@ -701,7 +558,7 @@ impl MpvManager {
             if !chain.is_empty() {
                 Self::set_option(&api, handle, "af", &chain);
             }
-            // Буфер демаксера: пользовательское значение затирает дефолт 64MiB
+            // Demuxer buffer: user value overrides the 500MiB default
             if let Some(ref mb) = saved_settings.demuxer_cache_mb {
                 if let Ok(parsed) = mb.parse::<u32>() {
                     if (16..=4096).contains(&parsed) {
@@ -714,14 +571,14 @@ impl MpvManager {
                 }
             }
 
-            // Отключаем встроенный OSC и обработку ввода (мы используем свой UI)
+            // Disable built-in OSC and input handling (we use our own UI)
             Self::set_option(&api, handle, "osc", "no");
             Self::set_option(&api, handle, "osd-level", "0");
             Self::set_option(&api, handle, "input-default-bindings", "no");
             Self::set_option(&api, handle, "input-vo-keyboard", "no");
             Self::set_option(&api, handle, "input-drag-and-drop", "no");
 
-            // Инициализация контекста mpv
+            // Initialize mpv context
             let err = (api.initialize)(handle);
             if err < 0 {
                 (api.destroy)(handle);
@@ -732,6 +589,7 @@ impl MpvManager {
                 handle: Mutex::new(handle),
                 api,
                 track_cache: Mutex::new(None),
+                ai_upscale_active: std::sync::atomic::AtomicBool::new(false),
             };
 
             if let Some(ref mode) = saved_settings.deinterlace_mode {
@@ -744,186 +602,8 @@ impl MpvManager {
         }
     }
 
-    unsafe fn set_option(api: &MpvApi, handle: *mut MpvHandle, name: &str, value: &str) {
-        if let (Ok(c_name), Ok(c_value)) = (CString::new(name), CString::new(value)) {
-            (api.set_option_string)(handle, c_name.as_ptr(), c_value.as_ptr());
-        }
-    }
 
-    /// Вспомогательная функция: возвращает параметры дебандинга по имени пресета.
-    ///
-    /// Пресеты: `"light"` — лёгкий (для сцен с мягким бандингом),
-    /// `"balanced"` — сбалансированный (дефолт opt-in),
-    /// `"strong"` — максимальный (только для сильного бандинга, возможна потеря деталей).
-    fn deband_preset_values(preset: &str) -> (u8, u16, u8, u16) {
-        // Возвращает (iterations, threshold, range, grain)
-        match preset {
-            "light" => (1, 32, 12, 16),
-            "strong" => (2, 64, 16, 32),
-            _ => (1, 48, 16, 32), // "balanced" — дефолт
-        }
-    }
-
-    /// Динамически устанавливает алгоритм тонемаппинга HDR.
-    ///
-    /// Допустимые значения: `"auto"`, `"bt.2446a"`, `"spline"`, `"bt.2390"`.
-    pub fn set_hdr_tone_mapping(
-        &self,
-        algorithm: &str,
-    ) -> Result<(), String> {
-        self.set_property_string("tone-mapping", algorithm)
-    }
-
-    /// Динамически устанавливает силу восстановления контраста HDR.
-    ///
-    /// Диапазон `0.0..2.0`: `0.0` — выкл, `1.0` — 100% силы.
-    pub fn set_hdr_contrast_recovery(
-        &self,
-        strength: f64,
-    ) -> Result<(), String> {
-        self.set_property_double("hdr-contrast-recovery", strength)
-    }
-
-    /// Динамически устанавливает глубину дизеринга.
-    ///
-    /// Допустимые значения: `"auto"`, `"8"`, `"10"`, `"0"` (выкл).
-    pub fn set_dither_depth(
-        &self,
-        depth: &str,
-    ) -> Result<(), String> {
-        self.set_property_string("dither-depth", depth)
-    }
-
-    /// Динамически включает или выключает GPU-шейдер дебандинга.
-    ///
-    /// Деба́нд в `vo=gpu-next` применяется **после** масштабирования —
-    /// см. §2.3 плана; рекомендуется только для 8-битных SDR-панелей.
-    pub fn set_deband_enabled(
-        &self,
-        enabled: bool,
-    ) -> Result<(), String> {
-        self.set_property_string("deband", if enabled { "yes" } else { "no" })
-    }
-
-    /// Динамически применяет пресет параметров дебандинга.
-    ///
-    /// Пресеты: `"light"`, `"balanced"`, `"strong"`.
-    pub fn set_deband_preset(
-        &self,
-        preset: &str,
-    ) -> Result<(), String> {
-        let (iterations, threshold, range, grain) =
-            Self::deband_preset_values(preset);
-        self.set_property_string(
-            "deband-iterations",
-            &iterations.to_string(),
-        )?;
-        self.set_property_string(
-            "deband-threshold",
-            &threshold.to_string(),
-        )?;
-        self.set_property_string(
-            "deband-range",
-            &range.to_string(),
-        )?;
-        self.set_property_string(
-            "deband-grain",
-            &grain.to_string(),
-        )
-    }
-
-    /// Динамически переключает связку устранения задержки аудиоустройства.
-    ///
-    /// Включает или отключает `audio-stream-silence` и `audio-wait-open`.
-    pub fn set_audio_latency_fix(
-        &self,
-        enabled: bool,
-    ) -> Result<(), String> {
-        let silence = if enabled { "yes" } else { "no" };
-        let wait_open = if enabled { "0.25" } else { "0" };
-        let _ = self.set_property_string("audio-stream-silence", silence);
-        let _ = self.set_property_string("audio-wait-open", wait_open);
-        Ok(())
-    }
-
-    /// Динамически применяет режим деинтерлейсинга.
-    ///
-    /// Допустимые значения: `"no"`, `"auto"`, `"yadif"`, `"yadif2x"`.
-    /// В поставляемой `libmpv-2.dll` свойство `deinterlace` принимает только `"no" | "auto" | "yes"`,
-    /// поэтому режимы `"yadif"` и `"yadif2x"` управляются через именованный видеофильтр `@deint`
-    /// (`lavfi=[yadif=mode=send_frame...]` и `lavfi=[yadif=mode=send_field...]`).
-    pub fn set_deinterlace_mode(
-        &self,
-        mode: &str,
-    ) -> Result<(), String> {
-        match mode {
-            "no" | "auto" => {
-                let _ = self.command("vf remove @deint");
-                self.set_property_string("deinterlace", mode)
-            }
-            "yadif" => {
-                self.set_property_string("deinterlace", "no")?;
-                let _ = self.command("vf remove @deint");
-                self.command(
-                    "vf add @deint:lavfi=[yadif=mode=send_frame:parity=auto:deint=all]",
-                )
-            }
-            "yadif2x" => {
-                self.set_property_string("deinterlace", "no")?;
-                let _ = self.command("vf remove @deint");
-                self.command(
-                    "vf add @deint:lavfi=[yadif=mode=send_field:parity=auto:deint=all]",
-                )
-            }
-            _ => Err(format!("Неизвестный режим деинтерлейсинга: {mode}")),
-        }
-    }
-
-    /// Динамически применяет режим аппаратного декодирования.
-    ///
-    /// Допустимые значения: `"auto-safe"`, `"auto-copy"`, `"no"`.
-    /// `auto-copy` расширяет список аппаратных декодеров ценой
-    /// промежуточного копирования кадра в системную память.
-    pub fn set_hwdec_mode(
-        &self,
-        mode: &str,
-    ) -> Result<(), String> {
-        if !matches!(mode, "auto-safe" | "auto-copy" | "no") {
-            return Err(format!("Неизвестный режим декодирования: {mode}"));
-        }
-        self.set_property_string("hwdec", mode)
-    }
-
-    /// Динамически применяет размер буфера демаксера (в мегабайтах).
-    ///
-    /// Влияет на устойчивость к сетевым потокам: больший буфер переживает
-    /// кратковременные обрывы сети ценой задержки ввода.
-    pub fn set_demuxer_cache_mb(
-        &self,
-        mb: u32,
-    ) -> Result<(), String> {
-        if !(16..=4096).contains(&mb) {
-            return Err(format!("Недопустимый размер буфера: {mb} МБ"));
-        }
-        self.set_property_string("demuxer-max-bytes", &format!("{mb}MiB"))
-    }
-
-    /// Устанавливает длительность буфера демаксера в секундах.
-    ///
-    /// Управляет `cache-secs` и `demuxer-readahead-secs`: ограничивает,
-    /// на сколько секунд вперёд mpv читает сетевой поток.
-    pub fn set_demuxer_cache_secs(
-        &self,
-        secs: u32,
-    ) -> Result<(), String> {
-        if !(5..=600).contains(&secs) {
-            return Err(format!("Недопустимая длительность буфера: {secs} с"));
-        }
-        self.set_property_string("cache-secs", &secs.to_string())?;
-        self.set_property_string("demuxer-readahead-secs", &secs.to_string())
-    }
-
-    /// Внутренний метод для безопасного доступа к handle
+    /// Internal helper for safe handle access
     fn with_handle<F, R>(&self, f: F) -> Result<R, String>
     where
         F: FnOnce(*mut MpvHandle) -> Result<R, String>,
@@ -964,214 +644,6 @@ impl MpvManager {
         } else {
             None
         }
-    }
-
-    unsafe fn with_screenshot_node_bytes<F, R>(root: &MpvNode, consume: F) -> Result<R, String>
-    where
-        F: FnOnce(&[u8], usize, usize, isize) -> Result<R, String>,
-    {
-        let node = root;
-        if node.format != MpvFormat::NodeMap {
-            return Err("screenshot-raw вернул не NodeMap".to_string());
-        }
-        let list_ptr = node.u.list;
-        if list_ptr.is_null() {
-            return Err("screenshot-raw вернул пустой NodeMap".to_string());
-        }
-        let list = &*list_ptr;
-        if list.num < 0 || list.num > 1_000_000 || list.keys.is_null() || list.values.is_null() {
-            return Err("Некорректный NodeMap screenshot-raw".to_string());
-        }
-        let mut width = None;
-        let mut height = None;
-        let mut stride = None;
-        let mut format = None;
-        let mut data = None;
-        for index in 0..list.num as usize {
-            let key_ptr = *list.keys.add(index);
-            let value_ptr = &*list.values.add(index);
-            if key_ptr.is_null() {
-                return Err("Null key в screenshot-raw NodeMap".to_string());
-            }
-            let key = CStr::from_ptr(key_ptr).to_bytes();
-            match key {
-                b"w" => width = Self::node_integer(value_ptr),
-                b"h" => height = Self::node_integer(value_ptr),
-                b"stride" => stride = Self::node_integer(value_ptr),
-                b"format" => format = Self::node_string(value_ptr),
-                b"data" if value_ptr.format == MpvFormat::ByteArray => {
-                    let byte_array = value_ptr.u.ba;
-                    if byte_array.is_null() {
-                        return Err("Null data в screenshot-raw".to_string());
-                    }
-                    data = Some(&*byte_array);
-                }
-                b"data" => return Err("Поле data screenshot-raw не ByteArray".to_string()),
-                _ => {}
-            }
-        }
-        let width = width.ok_or_else(|| "screenshot-raw без поля w".to_string())?;
-        let height = height.ok_or_else(|| "screenshot-raw без поля h".to_string())?;
-        let stride = stride.ok_or_else(|| "screenshot-raw без поля stride".to_string())?;
-        let format = format.ok_or_else(|| "screenshot-raw без поля format".to_string())?;
-        if format != "bgr0" {
-            return Err(format!(
-                "Неподдерживаемый screenshot-raw format: {}",
-                format
-            ));
-        }
-        if width <= 0 || height <= 0 {
-            return Err("screenshot-raw содержит неположительный размер".to_string());
-        }
-        if stride < 0 {
-            return Err("screenshot-raw вернул отрицательный stride".to_string());
-        }
-        if stride > isize::MAX as i64 {
-            return Err("screenshot-raw stride вне диапазона isize".to_string());
-        }
-        let data = data.ok_or_else(|| "screenshot-raw без поля data".to_string())?;
-        if data.data.is_null() {
-            return Err("screenshot-raw data имеет null pointer".to_string());
-        }
-        if usize::BITS < 64 && (width > usize::MAX as i64 || height > usize::MAX as i64) {
-            return Err("screenshot-raw размер не помещается в usize".to_string());
-        }
-        let width = width as usize;
-        let height = height as usize;
-        let stride = stride as isize;
-        let row_bytes = width
-            .checked_mul(4)
-            .ok_or_else(|| "Переполнение строки screenshot-raw".to_string())?;
-        let stride_abs = stride
-            .checked_abs()
-            .ok_or_else(|| "Некорректный stride screenshot-raw".to_string())?
-            as usize;
-        if stride_abs < row_bytes {
-            return Err("screenshot-raw stride меньше строки".to_string());
-        }
-        let required = if height <= 1 {
-            row_bytes
-        } else {
-            (height - 1)
-                .checked_mul(stride_abs)
-                .and_then(|value| value.checked_add(row_bytes))
-                .ok_or_else(|| "Переполнение границ screenshot-raw".to_string())?
-        };
-        if data.size < required || data.size > isize::MAX as usize {
-            return Err("Некорректный размер screenshot-raw data".to_string());
-        }
-        let bytes = std::slice::from_raw_parts(data.data as *const u8, data.size);
-        consume(bytes, width, height, stride)
-    }
-
-    fn with_screenshot_raw<F, R>(&self, consume: F) -> Result<R, String>
-    where
-        F: FnOnce(&[u8], usize, usize, isize) -> Result<R, String>,
-    {
-        self.with_clean_frame(|handle| {
-            let command = CString::new("screenshot-raw")
-                .map_err(|error| format!("Ошибка CString: {}", error))?;
-            let flags =
-                CString::new("video").map_err(|error| format!("Ошибка CString: {}", error))?;
-            let format =
-                CString::new("bgr0").map_err(|error| format!("Ошибка CString: {}", error))?;
-            let mut values = [
-                MpvNode {
-                    u: MpvNodeUnion {
-                        string: command.as_ptr() as *mut c_char,
-                    },
-                    format: MpvFormat::String,
-                },
-                MpvNode {
-                    u: MpvNodeUnion {
-                        string: flags.as_ptr() as *mut c_char,
-                    },
-                    format: MpvFormat::String,
-                },
-                MpvNode {
-                    u: MpvNodeUnion {
-                        string: format.as_ptr() as *mut c_char,
-                    },
-                    format: MpvFormat::String,
-                },
-            ];
-            let mut list = MpvNodeList {
-                num: values.len() as c_int,
-                values: values.as_mut_ptr(),
-                keys: std::ptr::null_mut(),
-            };
-            let mut args = MpvNode {
-                u: MpvNodeUnion { list: &mut list },
-                format: MpvFormat::NodeArray,
-            };
-            unsafe {
-                let mut result = std::mem::zeroed::<MpvNode>();
-                let status = (self.api.command_node)(handle, &mut args, &mut result);
-                if status < 0 {
-                    return Err(format!(
-                        "mpv command_node screenshot-raw вернул код {}",
-                        status
-                    ));
-                }
-                let guard = MpvNodeResultGuard {
-                    api: &self.api,
-                    node: &mut result,
-                };
-                let parsed = Self::with_screenshot_node_bytes(&result, consume);
-                drop(guard);
-                parsed
-            }
-        })
-    }
-
-    pub fn screenshot_raw(&self) -> Result<MpvRawFrame, String> {
-        self.with_screenshot_raw(|bytes, width, height, stride| {
-            let data = copy_bgr0_frame(bytes, width, height, stride)?;
-            Ok(MpvRawFrame {
-                width,
-                height,
-                stride,
-                format: "bgr0".to_string(),
-                data,
-            })
-        })
-    }
-
-
-    pub fn video_output_status_for(
-        &self,
-        expected_path: &str,
-    ) -> VideoOutputStatus {
-        self.with_handle(|handle| unsafe {
-            let video_track_present =
-                Self::video_track_present_raw(&self.api, handle);
-            let observed_path =
-                Self::get_string_raw(&self.api, handle, c"path");
-            let mut vid_buf = [0u8; 32];
-            let video_track = Self::get_property_str_buf_raw(
-                &self.api,
-                handle,
-                c"vid",
-                &mut vid_buf,
-            );
-            let (output_width, output_height) =
-                Self::resolve_video_output_dimensions(&self.api, handle);
-            Ok(video_output_status_from_properties(
-                expected_path,
-                &observed_path,
-                video_track_present,
-                video_track,
-                output_width,
-                output_height,
-            ))
-        })
-        .unwrap_or(VideoOutputStatus {
-            width: 0,
-            height: 0,
-            video_track: None,
-            has_video: false,
-            ready: false,
-        })
     }
 
 
@@ -1221,16 +693,6 @@ impl MpvManager {
                     Ok(value)
                 }
             }
-        })
-    }
-
-    /// 设置 mpv 选项（属性不可写时的兜底）。
-    pub fn set_option_string(&self, name: &str, value: &str) -> Result<(), String> {
-        self.with_handle(|handle| {
-            unsafe {
-                Self::set_option(&self.api, handle, name, value);
-            }
-            Ok(())
         })
     }
 
@@ -1305,7 +767,7 @@ impl MpvManager {
         }
     }
 
-    /// Считывает целочисленное свойство libmpv (Int64), возвращая Option::None при ошибке.
+    /// Reads an integer libmpv property (Int64), returning Option::None on error.
     #[inline]
     unsafe fn get_int_opt_raw(api: &MpvApi, handle: *mut MpvHandle, name: &CStr) -> Option<i64> {
         let mut value: i64 = 0;
@@ -1322,54 +784,6 @@ impl MpvManager {
         }
     }
 
-    /// Определение фактических геометрических размеров видеовыхода.
-    ///
-    /// Приоритет строго ориентирован на видеовыход (VO):
-    /// 1. `dwidth` / `dheight` — реальные размеры видеовыхода с учетом SAR/DAR,
-    ///    соотношения сторон (aspect ratio), фильтров и поворота видео;
-    /// 2. `video-out-params/dw` / `dh` — параметры активного видеовыхода;
-    /// 3. `video-params/dw` / `dh` — размеры декодированного видеопотока;
-    /// 4. `video-params/w` / `h` — исходные закодированные размеры;
-    /// 5. `width` / `height` — метаданные контейнера демуксера.
-    ///
-    /// В случае, когда `dwidth` ещё недоступен на этапе инициализации VO, но в видео
-    /// присутствует метатег поворота (90° / 270°), ширина и высота меняются местами
-    /// для предотвращения инверсии ориентации окна.
-    #[inline]
-    unsafe fn resolve_video_output_dimensions(api: &MpvApi, handle: *mut MpvHandle) -> (f64, f64) {
-        let mut width = Self::get_double_raw(api, handle, c"dwidth");
-        let mut height = Self::get_double_raw(api, handle, c"dheight");
-
-        if width <= 0.0 || height <= 0.0 {
-            width = Self::get_double_raw(api, handle, c"video-out-params/dw");
-            height = Self::get_double_raw(api, handle, c"video-out-params/dh");
-
-            if width <= 0.0 || height <= 0.0 {
-                width = Self::get_double_raw(api, handle, c"video-params/dw");
-                height = Self::get_double_raw(api, handle, c"video-params/dh");
-
-                if width <= 0.0 || height <= 0.0 {
-                    width = Self::get_double_raw(api, handle, c"video-params/w");
-                    height = Self::get_double_raw(api, handle, c"video-params/h");
-
-                    if width <= 0.0 || height <= 0.0 {
-                        width = Self::get_double_raw(api, handle, c"width");
-                        height = Self::get_double_raw(api, handle, c"height");
-                    }
-                }
-
-                // Корректировка ориентации при повороте видеопотока
-                if width > 0.0 && height > 0.0 {
-                    let rotate = Self::get_double_raw(api, handle, c"video-params/rotate") as i64;
-                    if rotate == 90 || rotate == 270 {
-                        std::mem::swap(&mut width, &mut height);
-                    }
-                }
-            }
-        }
-
-        (width, height)
-    }
 
     #[inline]
     unsafe fn get_flag_raw(api: &MpvApi, handle: *mut MpvHandle, name: &CStr) -> bool {
@@ -1394,8 +808,8 @@ impl MpvManager {
         value
     }
 
-    /// Статические C-строки для первых 16 треков, позволяющие избежать
-    /// динамических аллокаций памяти при частом опросе свойств плеера.
+    /// Static C-strings for the first 16 tracks to avoid
+    /// dynamic heap allocations during frequent player property polling.
     const STATIC_TRACK_TYPES: [&'static CStr; 16] = [
         c"track-list/0/type",
         c"track-list/1/type",
@@ -1415,8 +829,8 @@ impl MpvManager {
         c"track-list/15/type",
     ];
 
-    /// Сравнивает строковое свойство libmpv с ожидаемым байтовым срезом
-    /// напрямую через сырой указатель без выделения Rust String в куче.
+    /// Compares a libmpv string property against an expected byte slice
+    /// directly via raw pointer without allocating a Rust String on the heap.
     #[inline]
     unsafe fn property_string_equals_raw(
         api: &MpvApi,
@@ -1433,8 +847,8 @@ impl MpvManager {
         matches
     }
 
-    /// Считывает короткое строковое свойство libmpv в предоставленный
-    /// буфер на стеке, исключая любые аллокации памяти в куче.
+    /// Reads a short libmpv string property into a provided
+    /// stack buffer, eliminating any heap memory allocations.
     #[inline]
     unsafe fn get_property_str_buf_raw<'a>(
         api: &MpvApi,
@@ -1459,703 +873,9 @@ impl MpvManager {
         }
     }
 
-    /// Проверяет наличие хотя бы одной видеодорожки в контейнере без аллокаций.
-    /// Использует статические C-строки для типичных индексов и буфер на стеке.
-    unsafe fn video_track_present_raw(
-        api: &MpvApi,
-        handle: *mut MpvHandle,
-    ) -> Option<bool> {
-        let track_count =
-            Self::get_double_raw(api, handle, c"track-list/count");
-        if !track_count.is_finite() || track_count < 0.0 {
-            return None;
-        }
-        let count = (track_count as i64).min(256);
-        if count == 0 {
-            return None;
-        }
-        for index in 0..count {
-            let is_video = if let Some(&name) =
-                Self::STATIC_TRACK_TYPES.get(index as usize)
-            {
-                Self::property_string_equals_raw(
-                    api,
-                    handle,
-                    name,
-                    b"video",
-                )
-            } else {
-                let mut buf = [0u8; 32];
-                let mut cursor = std::io::Cursor::new(&mut buf[..]);
-                if write!(cursor, "track-list/{index}/type\0").is_err() {
-                    false
-                } else {
-                    match CStr::from_bytes_until_nul(&buf) {
-                        Ok(c_name) => Self::property_string_equals_raw(
-                            api,
-                            handle,
-                            c_name,
-                            b"video",
-                        ),
-                        Err(_) => false,
-                    }
-                }
-            };
-            if is_video {
-                return Some(true);
-            }
-        }
-        Some(false)
-    }
 
-    /// Пакетный сбор динамического состояния плеера за один захват мьютекса
-    /// со статическими C-строками без повторных блокировок и лишних аллокаций.
-    pub fn get_playback_state_snapshot(
-        &self,
-    ) -> Result<crate::commands::PlaybackState, String> {
-        self.with_handle(|handle| unsafe {
-            let path = Self::get_string_raw(&self.api, handle, c"path");
-            let position = Self::get_double_raw(&self.api, handle, c"time-pos");
-            let duration = Self::get_double_raw(&self.api, handle, c"duration");
-            let cache_time = Self::get_double_raw(&self.api, handle, c"demuxer-cache-time");
-            let frame = Self::get_double_raw(
-                &self.api,
-                handle,
-                c"estimated-frame-number",
-            ) as i64;
-            let paused_flag = Self::get_flag_raw(&self.api, handle, c"pause");
-            let eof_reached = Self::get_flag_raw(&self.api, handle, c"eof-reached");
-            let paused = paused_flag || eof_reached;
-            let speed_raw = Self::get_double_raw(&self.api, handle, c"speed");
-            let speed = if speed_raw <= 0.0 { 1.0 } else { speed_raw };
-            let volume = Self::get_double_raw(&self.api, handle, c"volume");
-
-            // aid/sid/vid дешёвые (по 1 FFI) и меняются при переключении
-            // дорожек при том же count — читаем каждый тик.
-            // Дорогой скан video_present (до 256 FFI) кэшируем по (path,count).
-            let track_count = Self::get_double_raw(
-                &self.api,
-                handle,
-                c"track-list/count",
-            ) as i64;
-            let current_aid = Self::get_string_raw(&self.api, handle, c"aid");
-            let current_sid = Self::get_string_raw(&self.api, handle, c"sid");
-            let current_vid = Self::get_string_raw(&self.api, handle, c"vid");
-
-            let audio_bitrate = if current_aid == "no" {
-                0.0
-            } else {
-                let ab = Self::get_double_raw(&self.api, handle, c"audio-bitrate");
-                if ab > 0.0 {
-                    ab
-                } else {
-                    Self::get_double_raw(&self.api, handle, c"packet-audio-bitrate")
-                }
-            };
-
-            let vb = Self::get_double_raw(&self.api, handle, c"video-bitrate");
-            let video_bitrate = if vb > 0.0 {
-                vb
-            } else {
-                Self::get_double_raw(&self.api, handle, c"packet-video-bitrate")
-            };
-
-            let dropped_frames = Self::get_double_raw(
-                &self.api,
-                handle,
-                c"vo-delayed-frame-count",
-            ) as i64;
-            let stream_pos = Self::get_double_raw(&self.api, handle, c"stream-pos");
-            let video_track_present = self
-                .track_cache
-                .lock()
-                .ok()
-                .and_then(|guard| {
-                    guard.as_ref().and_then(|cached| {
-                        if cached.path == path && cached.count == track_count {
-                            Some(cached.video_present)
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .unwrap_or_else(|| {
-                    let present = Self::video_track_present_raw(&self.api, handle);
-                    if let Ok(mut guard) = self.track_cache.lock() {
-                        *guard = Some(CachedTrackInfo {
-                            path: path.clone(),
-                            count: track_count,
-                            video_present: present,
-                        });
-                    }
-                    present
-                });
-            let mut vid_buf = [0u8; 32];
-            let video_track = Self::get_property_str_buf_raw(
-                &self.api,
-                handle,
-                c"vid",
-                &mut vid_buf,
-            );
-            let (output_width, output_height) =
-                Self::resolve_video_output_dimensions(&self.api, handle);
-            let output_status = video_output_status_from_properties(
-                &path,
-                &path,
-                video_track_present,
-                video_track,
-                output_width,
-                output_height,
-            );
-
-            Ok(crate::commands::PlaybackState {
-                position,
-                duration,
-                frame,
-                paused,
-                speed,
-                volume,
-                audio_bitrate,
-                video_bitrate,
-                dropped_frames,
-                stream_pos,
-                cache_time: if cache_time.is_finite() && cache_time > 0.0 { cache_time } else { 0.0 },
-                path,
-                video_width: output_status.width,
-                video_height: output_status.height,
-                video_track: output_status.video_track,
-                has_video: output_status.has_video,
-                video_ready: output_status.ready,
-                current_aid,
-                current_sid,
-                current_vid,
-                track_count,
-                eof_reached,
-            })
-        })
-    }
-
-    /// Пакетный сбор всех доступных медиадорожек плеера за один захват
-    /// мьютекса с прямыми FFI-вызовами libmpv без повторных блокировок.
-    /// Проверяет, является ли название обработчика потока MP4/MOV технической заглушкой по умолчанию.
-    #[inline]
-    fn is_generic_handler_name(name: &str) -> bool {
-        let lower = name.trim().to_ascii_lowercase();
-        matches!(
-            lower.as_str(),
-            "" | "soundhandler"
-                | "videohandler"
-                | "subtitlehandler"
-                | "soundmediahandler"
-                | "videomediahandler"
-                | "textmediahandler"
-                | "subtitlemediahandler"
-                | "core media audio"
-                | "core media video"
-                | "core media subtitle"
-                | "gpac iso audio handler"
-                | "gpac iso video handler"
-                | "gpac subtitle handler"
-                | "mainconcept mp4 sound media handler"
-                | "mainconcept mp4 video media handler"
-                | "iso media file produced by google, inc."
-        )
-    }
-
-    /// Считывает строковое свойство дорожки (`track-list/{index}/{suffix}`) без аллокаций имени.
-    #[inline]
-    unsafe fn get_track_prop_string_raw(
-        api: &MpvApi,
-        handle: *mut MpvHandle,
-        index: i64,
-        suffix: &str,
-        buf: &mut [u8; 64],
-    ) -> String {
-        let mut cur = std::io::Cursor::new(&mut buf[..]);
-        if write!(cur, "track-list/{index}/{suffix}\0").is_ok() {
-            if let Ok(c_name) = CStr::from_bytes_until_nul(buf) {
-                return Self::get_string_raw(api, handle, c_name);
-            }
-        }
-        String::new()
-    }
-
-    /// Считывает целочисленное свойство дорожки (`track-list/{index}/{suffix}`) без аллокаций имени.
-    #[inline]
-    unsafe fn get_track_prop_int_raw(
-        api: &MpvApi,
-        handle: *mut MpvHandle,
-        index: i64,
-        suffix: &str,
-        buf: &mut [u8; 64],
-    ) -> Option<i64> {
-        let mut cur = std::io::Cursor::new(&mut buf[..]);
-        if write!(cur, "track-list/{index}/{suffix}\0").is_ok() {
-            if let Ok(c_name) = CStr::from_bytes_until_nul(buf) {
-                return Self::get_int_opt_raw(api, handle, c_name);
-            }
-        }
-        None
-    }
-
-    /// Проверяет равенство строкового свойства дорожки с байтовым срезом без аллокаций памяти.
-    #[inline]
-    unsafe fn track_prop_equals_raw(
-        api: &MpvApi,
-        handle: *mut MpvHandle,
-        index: i64,
-        suffix: &str,
-        expected: &[u8],
-        buf: &mut [u8; 64],
-    ) -> bool {
-        let mut cur = std::io::Cursor::new(&mut buf[..]);
-        if write!(cur, "track-list/{index}/{suffix}\0").is_ok() {
-            if let Ok(c_name) = CStr::from_bytes_until_nul(buf) {
-                return Self::property_string_equals_raw(api, handle, c_name, expected);
-            }
-        }
-        false
-    }
-
-    /// Каскадное извлечение названия дорожки для MKV, MP4, MOV и WebM.
-    ///
-    /// 1. `track-list/{i}/title` — прямое свойство заголовка (MKV и потоки со стандартным тегом title).
-    /// 2. `track-list/{i}/metadata/name` — QuickTime/MP4 атом `udta/name` (FFmpeg stream metadata "name").
-    /// 3. `track-list/{i}/metadata/title` — пользовательский тег "title" во вложенных метаданных.
-    /// 4. `track-list/{i}/metadata/handler_name` — дескриптор дорожки hdlr (MP4Box, HandBrake), исключая системные дефолты.
-    unsafe fn resolve_track_title_raw(
-        api: &MpvApi,
-        handle: *mut MpvHandle,
-        index: i64,
-        buf: &mut [u8; 64],
-    ) -> String {
-        let direct_title = Self::get_track_prop_string_raw(api, handle, index, "title", buf);
-        if !direct_title.trim().is_empty() {
-            return direct_title;
-        }
-
-        let meta_name = Self::get_track_prop_string_raw(api, handle, index, "metadata/name", buf);
-        if !meta_name.trim().is_empty() {
-            return meta_name;
-        }
-
-        let meta_title = Self::get_track_prop_string_raw(api, handle, index, "metadata/title", buf);
-        if !meta_title.trim().is_empty() {
-            return meta_title;
-        }
-
-        let handler_name = Self::get_track_prop_string_raw(api, handle, index, "metadata/handler_name", buf);
-        if !Self::is_generic_handler_name(&handler_name) {
-            return handler_name;
-        }
-
-        String::new()
-    }
-
-    pub fn get_tracks_snapshot(
-        &self,
-    ) -> Result<Vec<crate::commands::TrackInfo>, String> {
-        self.with_handle(|handle| unsafe {
-            let current_aid = Self::get_string_raw(&self.api, handle, c"aid");
-            let current_sid = Self::get_string_raw(&self.api, handle, c"sid");
-            let current_vid = Self::get_string_raw(&self.api, handle, c"vid");
-            let count_raw = Self::get_double_raw(
-                &self.api,
-                handle,
-                c"track-list/count",
-            );
-            let count = if count_raw > 0.0 {
-                (count_raw as i64).min(256)
-            } else {
-                0
-            };
-            let mut tracks = Vec::with_capacity(count as usize);
-            let mut prop_buf = [0u8; 64];
-
-            for i in 0..count {
-                let track_type = Self::get_track_prop_string_raw(
-                    &self.api, handle, i, "type", &mut prop_buf,
-                );
-                let id = Self::get_track_prop_int_raw(
-                    &self.api, handle, i, "id", &mut prop_buf,
-                )
-                .unwrap_or(i + 1);
-
-                let title = Self::resolve_track_title_raw(
-                    &self.api, handle, i, &mut prop_buf,
-                );
-                let lang = Self::get_track_prop_string_raw(
-                    &self.api, handle, i, "lang", &mut prop_buf,
-                );
-                let is_selected_by_list = Self::track_prop_equals_raw(
-                    &self.api, handle, i, "selected", b"yes", &mut prop_buf,
-                );
-
-                let selected = match track_type.as_str() {
-                    "audio" => {
-                        if current_aid == "no" {
-                            false
-                        } else if let Ok(aid_id) = current_aid.parse::<i64>() {
-                            id == aid_id
-                        } else {
-                            is_selected_by_list
-                        }
-                    }
-                    "sub" => {
-                        if current_sid == "no" {
-                            false
-                        } else if let Ok(sid_id) = current_sid.parse::<i64>() {
-                            id == sid_id
-                        } else {
-                            is_selected_by_list
-                        }
-                    }
-                    "video" => {
-                        if current_vid == "no" {
-                            false
-                        } else if let Ok(vid_id) = current_vid.parse::<i64>() {
-                            id == vid_id
-                        } else {
-                            is_selected_by_list
-                        }
-                    }
-                    _ => is_selected_by_list,
-                };
-
-                let codec = Self::get_track_prop_string_raw(
-                    &self.api, handle, i, "codec", &mut prop_buf,
-                );
-                let external = Self::track_prop_equals_raw(
-                    &self.api, handle, i, "external", b"yes", &mut prop_buf,
-                );
-                let external_filename = if external {
-                    Self::get_track_prop_string_raw(
-                        &self.api, handle, i, "external-filename", &mut prop_buf,
-                    )
-                } else {
-                    String::new()
-                };
-                let ff_index = Self::get_track_prop_int_raw(
-                    &self.api, handle, i, "ff-index", &mut prop_buf,
-                )
-                .unwrap_or(-1);
-
-                tracks.push(crate::commands::TrackInfo {
-                    id,
-                    track_type,
-                    title,
-                    lang,
-                    selected,
-                    codec,
-                    external,
-                    external_filename,
-                    ff_index,
-                });
-            }
-
-            Ok(tracks)
-        })
-    }
-
-    /// Возвращает `(кодек, число_каналов)` активной аудиодорожки.
-    ///
-    /// Для числа каналов приоритет отдаётся `track-list/{i}/demux-channel-count`,
-    /// чтобы при включённом `audio-channels=auto-safe` и стереовыходе WASAPI
-    /// отображалось реальное число каналов исходного потока (например, `6` для 5.1),
-    /// а не результат даунмикса до `2`. При отключённом звуке (`aid = "no"`)
-    /// возвращает пустые строки.
-    pub fn get_active_audio_info(&self) -> (String, String) {
-        self.with_handle(|handle| unsafe {
-            let current_aid = Self::get_string_raw(&self.api, handle, c"aid");
-            if current_aid == "no" {
-                return Ok((String::new(), String::new()));
-            }
-
-            let target_aid = current_aid.trim().parse::<i64>().ok();
-            let count_raw = Self::get_double_raw(&self.api, handle, c"track-list/count");
-            let count = if count_raw > 0.0 {
-                (count_raw as i64).min(256)
-            } else {
-                0
-            };
-
-            let mut track_codec = String::new();
-            let mut demux_channels = String::new();
-            let mut prop_buf = [0u8; 64];
-
-            for i in 0..count {
-                let track_type = Self::get_track_prop_string_raw(
-                    &self.api, handle, i, "type", &mut prop_buf,
-                );
-                if track_type != "audio" {
-                    continue;
-                }
-
-                let is_match = if let Some(aid_id) = target_aid {
-                    Self::get_track_prop_int_raw(&self.api, handle, i, "id", &mut prop_buf)
-                        == Some(aid_id)
-                } else {
-                    Self::track_prop_equals_raw(
-                        &self.api, handle, i, "selected", b"yes", &mut prop_buf,
-                    )
-                };
-
-                if is_match {
-                    track_codec = Self::get_track_prop_string_raw(
-                        &self.api, handle, i, "codec", &mut prop_buf,
-                    );
-                    demux_channels = Self::get_track_prop_string_raw(
-                        &self.api, handle, i, "demux-channel-count", &mut prop_buf,
-                    );
-                    break;
-                }
-            }
-
-            let prop_codec = Self::get_string_raw(&self.api, handle, c"audio-codec-name");
-            let prop_channels =
-                Self::get_string_raw(&self.api, handle, c"audio-params/channel-count");
-
-            let codec = if !track_codec.trim().is_empty() {
-                track_codec.trim().to_string()
-            } else {
-                prop_codec.trim().to_string()
-            };
-            let channels = resolve_audio_channel_count(&demux_channels, &prop_channels);
-
-            Ok((codec, channels))
-        })
-        .unwrap_or_default()
-    }
-
-    /// Активирует фильтр AI-апскейлинга AnimeJaNai в mpv или переключает слот инференса
-    pub fn enable_ai_upscale(
-        &self,
-        conf_path: &str,
-        models_dir: &str,
-        slot: u32,
-        backend_changed: bool,
-    ) -> Result<(), String> {
-        crate::upscale::compatibility::mark_runtime_used();
-        use crate::upscale::config::get_inference_dir;
-
-        let norm_conf = conf_path.replace('\\', "/");
-        let norm_models_dir = models_dir.replace('\\', "/");
-
-        // Пути к aji.dll, trtexec.exe и файлу статистики (обязательные параметры фильтра).
-        // Без trtexec= фильтр aji_trt не может автоматически собрать .engine при первом
-        // воспроизведении, что приводит к молчаливому отказу на RTX 20xx/30xx/40xx.
-        let inf_dir = get_inference_dir();
-        let norm_inf = inf_dir.to_string_lossy().replace('\\', "/");
-        let aji_lib = format!("{}/aji.dll", norm_inf);
-        let trtexec = format!("{}/trtexec.exe", norm_inf);
-        // Каталог RIFE-моделей рядом с каталогом ONNX-моделей (../rife/ относительно onnx/)
-        let rife_dir = std::path::Path::new(models_dir)
-            .parent()
-            .map(|p| p.join("rife").to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|| format!("{}/rife", norm_models_dir));
-        // Файл статистики текущего состояния инференса в директории logs/
-        let logs_dir = crate::upscale::config::get_logs_dir();
-        let stats_path = logs_dir
-            .join("current_vf_ai.log")
-            .to_string_lossy()
-            .replace('\\', "/");
-
-        // Удаление старого устаревшего лог-файла currentanimejanai.log, если он остался в корне/parent
-        if let Some(parent) = inf_dir.parent() {
-            let old_log = parent.join("currentanimejanai.log");
-            if old_log.exists() {
-                let _ = std::fs::remove_file(old_log);
-            }
-        }
-
-        let vf_list = self.get_property_string("vf").unwrap_or_default();
-        let aji_present = vf_list.contains("aji");
-
-        // Фильтр создается заново только если он еще не добавлен или если сменился вычислительный бэкенд
-        if !aji_present || backend_changed {
-            if aji_present {
-                let _ = self.command("vf remove @aji");
-            }
-            // Полный набор параметров фильтра animejanai.
-            // ВАЖНО: Весь аргумент фильтра нужно обернуть в двойные кавычки ("..."),
-            // а внутренние пути экранировать (\"), чтобы парсер команд MPV не разбивал строку по пробелам в путях (например "Program Files").
-            let cmd_add = format!(
-                r#"vf add "@aji:animejanai=lib=\"{}\":conf=\"{}\":model-dir=\"{}\":rife-model-dir=\"{}\":trtexec=\"{}\":stats=\"{}\":slot={}""#,
-                aji_lib, norm_conf, norm_models_dir, rife_dir, trtexec, stats_path, slot
-            );
-            // Ошибку НЕ глушим: иначе OSD показывает «Включен», а фильтр в mpv не встаёт
-            // и диагностика невозможна (симптом: в логах пусто, картинки нет).
-            if let Err(e) = self.command(&cmd_add) {
-                eprintln!("[L-MPV][Upscale] Ошибка добавления фильтра animejanai: {}", e);
-                return Err(format!("Не удалось добавить фильтр апскейлинга в mpv: {}", e));
-            }
-        }
-
-        // Мгновенное переключение активного слота в AnimeJaNai
-        let cmd_slot = format!("vf-command aji slot {}", slot);
-        if let Err(e) = self.command(&cmd_slot) {
-            eprintln!("[L-MPV][Upscale] Ошибка переключения слота {}: {}", slot, e);
-            return Err(format!("Не удалось переключить слот апскейлинга на {}: {}", slot, e));
-        }
-        Ok(())
-    }
-
-    /// Устанавливает hwdec в зависимости от выбранного бэкенда
-    pub fn set_hwdec_for_backend(&self, backend: &str) -> Result<(), String> {
-        let hwdec = match backend {
-            "TensorRT" => "nvdec",
-            "DirectML" => "d3d11va",
-            _ => "auto-safe",
-        };
-        self.set_property_string("hwdec", hwdec)
-    }
-
-    /// Полностью отключает фильтр AI-апскейлинга в mpv, очищая видеоцепочку
-    pub fn disable_ai_upscale(&self) -> Result<(), String> {
-        let _ = self.command("vf-command aji slot 0");
-        let _ = self.command("vf remove @aji");
-        let _ = self.set_property_string("hwdec", "auto-safe");
-        Ok(())
-    }
-
-    /// Переключает активный слот инференса в фильтре AnimeJaNai на лету
-    #[allow(dead_code)]
-    pub fn set_ai_upscale_slot(&self, slot: u32) -> Result<(), String> {
-        let cmd = format!("vf-command aji slot {}", slot);
-        self.command(&cmd)
-    }
-
-    /// Извлечение распарсенных строк субтитров напрямую из памяти mpv (свойство sub-lines или secondary-sub-lines).
-    ///
-    /// Метод запрашивает у libmpv структуру MPV_FORMAT_NODE, парсит массив объектов
-    /// с временами start, end и текстом text, очищает разметку и корректно освобождает
-    /// выделенную C-память через mpv_free_node_contents.
-    pub fn get_sub_lines(
-        &self,
-        property_name: &str,
-    ) -> Result<Vec<crate::commands::SubtitleLineInfo>, String> {
-        self.with_handle(|handle| {
-            let c_prop =
-                CString::new(property_name).map_err(|e| format!("Ошибка CString: {}", e))?;
-            unsafe {
-                let mut root_node = std::mem::zeroed::<MpvNode>();
-                let err = (self.api.get_property)(
-                    handle,
-                    c_prop.as_ptr(),
-                    MpvFormat::Node,
-                    &mut root_node as *mut _ as *mut c_void,
-                );
-                if err < 0 {
-                    return Ok(Vec::new());
-                }
-
-                let _guard = MpvNodeResultGuard {
-                    api: &self.api,
-                    node: &mut root_node,
-                };
-
-                let mut lines = Vec::new();
-                if root_node.format == MpvFormat::NodeArray {
-                    let list_ptr = root_node.u.list;
-                    if !list_ptr.is_null() {
-                        let list = &*list_ptr;
-                        for i in 0..list.num {
-                            let item_node = &*list.values.add(i as usize);
-                            if item_node.format == MpvFormat::NodeMap {
-                                let map_ptr = item_node.u.list;
-                                if !map_ptr.is_null() {
-                                    let map = &*map_ptr;
-                                    if map.keys.is_null() || map.values.is_null() {
-                                        continue;
-                                    }
-                                    let mut start = 0.0;
-                                    let mut end = 0.0;
-                                    let mut text = String::new();
-
-                                    for j in 0..map.num {
-                                        let key_ptr = *map.keys.add(j as usize);
-                                        if key_ptr.is_null() {
-                                            continue;
-                                        }
-                                        let key = CStr::from_ptr(key_ptr).to_string_lossy();
-                                        let val_node = &*map.values.add(j as usize);
-
-                                        match key.as_ref() {
-                                            "start" => {
-                                                start = match val_node.format {
-                                                    MpvFormat::Double => val_node.u.double_,
-                                                    MpvFormat::Int64 => val_node.u.int64 as f64,
-                                                    _ => 0.0,
-                                                };
-                                            }
-                                            "end" => {
-                                                end = match val_node.format {
-                                                    MpvFormat::Double => val_node.u.double_,
-                                                    MpvFormat::Int64 => val_node.u.int64 as f64,
-                                                    _ => 0.0,
-                                                };
-                                            }
-                                            "text"
-                                                if val_node.format == MpvFormat::String
-                                                    && !val_node.u.string.is_null() =>
-                                            {
-                                                text = CStr::from_ptr(val_node.u.string)
-                                                    .to_string_lossy()
-                                                    .into_owned();
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-
-                                    let clean_text = clean_subtitle_text(&text);
-                                    if !clean_text.is_empty() {
-                                        lines.push(crate::commands::SubtitleLineInfo {
-                                            index: lines.len() + 1,
-                                            start,
-                                            end,
-                                            text: clean_text,
-                                            raw: Some(text),
-                                            ..Default::default()
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Ok(lines)
-            }
-        })
-    }
 }
 
-/// Определяет отображаемое количество аудиоканалов.
-/// Приоритет: исходное число каналов демуксера (`demux-channel-count`), затем
-/// `audio-params/channel-count` как резервный источник. Значения `<= 0` игнорируются.
-pub(crate) fn resolve_audio_channel_count(
-    demux_channel_count: &str,
-    param_channel_count: &str,
-) -> String {
-    for raw in [demux_channel_count, param_channel_count] {
-        let trimmed = raw.trim();
-        if let Ok(count) = trimmed.parse::<u32>() {
-            if count > 0 {
-                return count.to_string();
-            }
-        }
-    }
-    String::new()
-}
-
-/// Очистка текста субтитров.
-///
-/// Единая реализация живёт в `crate::commands::subtitles`,
-/// здесь — только тонкий реэкспорт-алиас для читаемости вызовов
-/// внутри `get_sub_lines` (две копии функции раньше расходились).
-fn clean_subtitle_text(text: &str) -> String {
-    crate::commands::clean_subtitle_text(text)
-}
 
 impl Drop for MpvManager {
     fn drop(&mut self) {
@@ -2172,6 +892,11 @@ impl Drop for MpvManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::screenshot::copy_bgr0_frame;
+    use super::track_queries::{
+        VideoOutputStatus, positive_video_dimension, resolve_audio_channel_count,
+        video_output_status_from_properties, video_paths_match,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -2200,28 +925,33 @@ mod tests {
             "1",
             1920.0,
             1080.0,
+            1440,
+            1080,
         );
         assert_eq!(
             ready,
             VideoOutputStatus {
                 width: 1920,
                 height: 1080,
+                source_width: 1440,
+                source_height: 1080,
                 video_track: Some(true),
                 has_video: true,
                 ready: true,
             }
         );
-        assert!(
-            !video_output_status_from_properties(
-                "movie.mkv",
-                "other.mkv",
-                Some(true),
-                "1",
-                1920.0,
-                1080.0,
-            )
-            .ready
+        let mismatched = video_output_status_from_properties(
+            "movie.mkv",
+            "other.mkv",
+            Some(true),
+            "1",
+            1920.0,
+            1080.0,
+            1440,
+            1080,
         );
+        assert!(!mismatched.ready);
+        assert_eq!((mismatched.source_width, mismatched.source_height), (0, 0));
         assert!(
             !video_output_status_from_properties(
                 "movie.mkv",
@@ -2230,6 +960,8 @@ mod tests {
                 "no",
                 1920.0,
                 1080.0,
+                1440,
+                1080,
             )
             .ready
         );
@@ -2241,6 +973,8 @@ mod tests {
                 "1",
                 1920.0,
                 1080.0,
+                1440,
+                1080,
             )
             .ready
         );
@@ -2252,6 +986,8 @@ mod tests {
                 "1",
                 0.0,
                 1080.0,
+                0,
+                1080,
             )
             .ready
         );
@@ -2263,9 +999,15 @@ mod tests {
                 "1",
                 f64::NAN,
                 f64::INFINITY,
+                0,
+                0,
             )
             .ready
         );
+        assert_eq!(positive_video_dimension(853.33), 853);
+        assert_eq!(positive_video_dimension(853.67), 854);
+        assert!(video_paths_match(r"D:\Video\Test.mkv", "d:/video/test.mkv"));
+        assert!(!video_paths_match("", "d:/video/test.mkv"));
     }
 
     #[test]
@@ -2300,6 +1042,7 @@ mod tests {
                 handle: Mutex::new(handle),
                 api,
                 track_cache: Mutex::new(None),
+                ai_upscale_active: std::sync::atomic::AtomicBool::new(false),
             };
 
             mgr.set_deinterlace_mode("yadif").unwrap();
@@ -2383,5 +1126,170 @@ mod tests {
             assert_eq!((api.initialize)(handle), 0);
             (api.destroy)(handle);
         }
+    }
+
+    /// Writes a 12 s mono 8 kHz sine WAV for tests (no external tools needed).
+    fn write_test_tone(path: &std::path::Path) {
+        use std::io::Write;
+        let sample_rate = 8000u32;
+        let seconds = 12u32;
+        let n = (sample_rate * seconds) as usize;
+        let mut data = Vec::with_capacity(44 + n * 2);
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&((36 + n * 2) as u32).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&sample_rate.to_le_bytes());
+        data.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&((n * 2) as u32).to_le_bytes());
+        for i in 0..n {
+            let t = i as f64 / sample_rate as f64;
+            let s = (f64::sin(2.0 * std::f64::consts::PI * 440.0 * t) * 8000.0) as i16;
+            data.extend_from_slice(&s.to_le_bytes());
+        }
+        let mut file = std::fs::File::create(path).unwrap();
+        file.write_all(&data).unwrap();
+    }
+
+    /// Regression test for issue #44: shifting only `sub-pos` (never toggling
+    /// `sub-ass-override`) keeps the positioned sign alive while paused.
+    ///
+    /// Requires the bundled libmpv-2.dll next to the crate or in `binaries/`;
+    /// skipped otherwise (same pattern as the other native tests).
+    #[test]
+    fn sub_pos_only_lift_keeps_sign_on_pause() {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let dll_dir = [manifest.clone(), manifest.join("binaries")]
+            .into_iter()
+            .find(|d| d.join("libmpv-2.dll").exists());
+        let Some(dll_dir) = dll_dir else { return };
+
+        let root = std::env::temp_dir().join(format!(
+            "lmpv-subpos-sign-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        write_test_tone(&root.join("tone.wav"));
+        std::fs::write(
+            root.join("sign.ass"),
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n\
+             [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+             Style: Sign,Arial,60,&H000000FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,3,0,8,10,10,10,1\n\
+             Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,30,1\n\n\
+             [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
+             Dialogue: 0,0:00:00.00,0:00:12.00,Sign,,0,0,0,,{\\pos(640,150)}SIGN-12345\n\
+             Dialogue: 0,0:00:01.00,0:00:11.00,Default,,0,0,0,,Hello dialogue\n",
+        )
+        .unwrap();
+
+        // Hard-link the DLL so MpvManager::new finds it in the temp portable dir
+        // (falls back to a full copy across drives).
+        let _ = std::fs::remove_file(root.join("libmpv-2.dll"));
+        if std::fs::hard_link(dll_dir.join("libmpv-2.dll"), root.join("libmpv-2.dll")).is_err() {
+            std::fs::copy(dll_dir.join("libmpv-2.dll"), root.join("libmpv-2.dll")).unwrap();
+        }
+
+        let mgr =
+            MpvManager::new(&root, &crate::commands::AppSettings::default()).unwrap();
+        mgr.set_property_string("vo", "null").unwrap();
+        mgr.set_property_string("ao", "null").unwrap();
+        // Init invariant from the fix: override is `yes` from the start.
+        assert_eq!(
+            mgr.get_property_string("sub-ass-override").unwrap(),
+            "yes"
+        );
+
+        let wav = root.join("tone.wav").to_string_lossy().replace('\\', "/");
+        let ass = root.join("sign.ass").to_string_lossy().replace('\\', "/");
+        mgr.command(&format!("loadfile \"{wav}\"")).unwrap();
+        // Wait for the demuxer: sub-add before the file is open fails.
+        let mut opened = false;
+        for _ in 0..100 {
+            if let Ok(d) = mgr.get_property_string("duration") {
+                if d.parse::<f64>().unwrap_or(0.0) > 0.0 {
+                    opened = true;
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(opened, "test media never opened");
+        // Same two-step approach as the player: `sub-add cached` + manual `sid` switch.
+        mgr.command(&format!("sub-add \"{ass}\" cached")).unwrap();
+        mgr.set_property_string("sid", "1").unwrap();
+
+        // Wait for playback position, then pause on the sign.
+        let mut pos = 0.0;
+        for _ in 0..100 {
+            if let Some(p) = mgr
+                .get_property_string("time-pos")
+                .ok()
+                .and_then(|s| s.parse::<f64>().ok())
+            {
+                pos = p;
+                if pos > 2.0 {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(pos > 2.0, "playback never advanced, time-pos={pos}");
+        mgr.command("set pause yes").unwrap();
+
+        let has_sign = || {
+            mgr.get_sub_lines("sub-lines")
+                .map(|lines| {
+                    lines.iter().any(|l| l.text.contains("SIGN-12345"))
+                })
+                .unwrap_or(false)
+        };
+        for _ in 0..50 {
+            if has_sign() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(has_sign(), "sign event never appeared in sub-lines");
+
+        // The fixed path: shift only sub-pos while paused.
+        crate::subtitle_position::update(&mgr, true, 720.0, 104.0).unwrap();
+        let lifted: f64 = mgr
+            .get_property_string("sub-pos")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (lifted - 85.55).abs() < 0.5,
+            "sub-pos not lifted as expected, got {lifted}"
+        );
+        assert!(
+            has_sign(),
+            "BUG #44: positioned sign vanished after sub-pos-only lift on pause"
+        );
+        assert_eq!(
+            mgr.get_property_string("sub-ass-override").unwrap(),
+            "yes",
+            "override must stay untouched by the lift"
+        );
+
+        // Restore and verify the sign is still there.
+        crate::subtitle_position::update(&mgr, false, 0.0, 0.0).unwrap();
+        assert!(
+            has_sign(),
+            "BUG #44: positioned sign vanished after sub-pos restore on pause"
+        );
+        assert_eq!(
+            mgr.get_property_string("sub-ass-override").unwrap(),
+            "yes"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

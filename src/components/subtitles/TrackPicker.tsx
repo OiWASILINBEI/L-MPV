@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { ChevronMorphIcon } from "../common/ChevronMorphIcon";
 import type { TrackInfo } from "../../contexts/PlayerStateContext";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { truncateMiddle } from "../../utils/textUtils";
@@ -18,8 +19,8 @@ interface TrackPickerProps {
 }
 
 /**
- * Выпадающий селектор дорожки субтитров с пунктом отключения.
- * Чистый презентационный компонент: состояние и анализ — в вызывающем коде.
+ * Dropdown selector for subtitle tracks with a disable option.
+ * Pure presentational component: state and analysis live in the caller.
  */
 export function TrackPicker({
   subTracks,
@@ -111,18 +112,12 @@ export function TrackPicker({
               : dict.subtitlesSearch.selectTrack}
           </span>
         </div>
-        <ChevronDown
-          size={14}
-          style={{
-            transform: isOpen ? "rotate(180deg)" : "none",
-            transition: "transform 0.15s ease",
-            flexShrink: 0,
-            color: "var(--text-muted)",
-          }}
-        />
+        <span style={{ color: "var(--text-muted)", flexShrink: 0 }}>
+          <ChevronMorphIcon flipped={isOpen} mode="down-up" size={14} />
+        </span>
       </button>
 
-      {/* Выпадающее меню выбора дорожек */}
+      {/* Track selection dropdown menu */}
       {isOpen && (
         <div
           className="subtitles-search-card__track-picker-menu"
@@ -189,8 +184,8 @@ export function TrackPicker({
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "6px 8px",
-                  // Выделенная дорожка обозначается ТОЛЬКО точкой: фон остаётся
-                  // нейтральным, заливка появляется лишь при наведении.
+                  // Selected track is marked ONLY by a dot: background remains
+                  // neutral; fill appears only on hover.
                   background: "transparent",
                   border: "none",
                   color: isSelected ? "var(--accent-text)" : "var(--text-primary)",
@@ -209,7 +204,7 @@ export function TrackPicker({
                     minWidth: 0,
                   }}
                   >
-                  {/* Номер — как в плейлисте: круглый бейдж с tabular-nums. */}
+                  {/* Index — like in playlist: round badge with tabular-nums. */}
                   <span
                     className="playlist-item__num"
                     style={{
@@ -228,7 +223,7 @@ export function TrackPicker({
                     >
                     {t.title ? truncateMiddle(t.title.trim(), 28) : dict.subtitlesSearch.defaultTrackName(t.id)}
                   </span>
-                  {/* Язык — тем же приёмом, что и кодек SUBRIP: верхний регистр. */}
+                  {/* Language — same treatment as SUBRIP codec: uppercase. */}
                   {t.lang && (
                     <span
                       style={{

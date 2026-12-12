@@ -5,24 +5,24 @@ import { useTranslation } from "../../../i18n/LanguageContext";
 import { getIntlLocale } from "../../../i18n";
 
 /**
- * Пропсы секции сведений о видеопотоке.
+ * Props for the video stream details section.
  */
 export interface MediaInfoVideoSectionProps {
-  /** Данные о текущем воспроизводимом медиафайле. */
+  /** Metadata for the currently playing media file. */
   mediaInfo: MediaInfo | null;
-  /** Текущий кадр воспроизведения. */
+  /** Current playback frame. */
   currentFrame: number;
-  /** Актуальный битрейт видеопотока в бит/с. */
+  /** Current video stream bitrate in bps. */
   currentVideoBitrate: number;
-  /** История замеров битрейта для графика Sparkline. */
+  /** Bitrate measurement history for the Sparkline chart. */
   bitrateHistory: number[];
-  /** Количество пропущенных декодером кадров. */
+  /** Number of frames dropped by the decoder. */
   droppedFrames: number;
 }
 
 /**
- * Модульная секция параметров видеопотока (кодек, кадры, FPS/HDR, битрейт, график Sparkline).
- * В стиле «Капсула» оформляется как самостоятельная парящая карточка.
+ * Modular video stream parameters section (codec, frames, FPS/HDR, bitrate, Sparkline chart).
+ * In "Capsule" style, rendered as a standalone floating card.
  */
 export const MediaInfoVideoSection: React.FC<MediaInfoVideoSectionProps> = ({
   mediaInfo,
@@ -34,22 +34,40 @@ export const MediaInfoVideoSection: React.FC<MediaInfoVideoSectionProps> = ({
   const { dict, locale } = useTranslation();
   const numberLocale = getIntlLocale(locale);
 
+  const displayWidth =
+    mediaInfo && (mediaInfo.source_width ?? 0) > 0
+      ? mediaInfo.source_width!
+      : (mediaInfo?.width ?? 0);
+  const displayHeight =
+    mediaInfo && (mediaInfo.source_height ?? 0) > 0
+      ? mediaInfo.source_height!
+      : (mediaInfo?.height ?? 0);
+
   const hasVideo = Boolean(
     mediaInfo?.has_video ||
       mediaInfo?.video_codec ||
-      (mediaInfo && mediaInfo.width > 0 && mediaInfo.height > 0)
+      (displayWidth > 0 && displayHeight > 0)
   );
+
+  const resolutionSuffix =
+    displayWidth > 0 && displayHeight > 0 ? `${displayWidth}x${displayHeight}` : "";
+
+  const hasOutputMismatch = Boolean(
+    mediaInfo &&
+      mediaInfo.width > 0 &&
+      mediaInfo.height > 0 &&
+      resolutionSuffix &&
+      (mediaInfo.width !== displayWidth || mediaInfo.height !== displayHeight)
+  );
+
+  const videoResolutionTitle = hasOutputMismatch && mediaInfo
+    ? `${resolutionSuffix} → ${mediaInfo.width}x${mediaInfo.height}`
+    : undefined;
 
   const videoText = hasVideo
     ? mediaInfo?.video_codec
-      ? `${mediaInfo.video_codec}${
-          mediaInfo.width > 0 && mediaInfo.height > 0
-            ? ` (${mediaInfo.width}x${mediaInfo.height})`
-            : ""
-        }`
-      : mediaInfo && mediaInfo.width > 0 && mediaInfo.height > 0
-      ? `${mediaInfo.width}x${mediaInfo.height}`
-      : "—"
+      ? `${mediaInfo.video_codec}${resolutionSuffix ? ` (${resolutionSuffix})` : ""}`
+      : resolutionSuffix || "—"
     : "—";
 
   const framesText =
@@ -71,7 +89,7 @@ export const MediaInfoVideoSection: React.FC<MediaInfoVideoSectionProps> = ({
     <div className="media-info__section">
       <div className="media-info__row">
         <span className="media-info__label">{dict.mediaInfoModal.video}</span>
-        <span className="media-info__value">{videoText}</span>
+        <span className="media-info__value" title={videoResolutionTitle}>{videoText}</span>
       </div>
       <div className="media-info__row">
         <span className="media-info__label">{dict.mediaInfoModal.frames}</span>

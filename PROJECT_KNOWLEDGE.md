@@ -1,6 +1,6 @@
-# L-MPV (**2.8.2**) — Архитектура проекта и База Знаний
+# L-MPV (**2.8.3**) — Архитектура проекта и База Знаний
 
-Актуальная версия проекта: **2.8.2**. Документ содержит подробную техническую документацию L-MPV: архитектуру проекта, структуру директорий и модулей, описание всех функций и возможностей интерфейса, движок воспроизведения mpv, AI-апскейлинг, шейдерный конвейер Liquid Glass, дизайн-систему, реестр IPC-команд, форматы конфигураций и инструкции по сборке.
+Актуальная версия проекта: **2.8.3**. Документ содержит подробную техническую документацию L-MPV: архитектуру проекта, структуру директорий и модулей, описание всех функций и возможностей интерфейса, движок воспроизведения mpv, AI-апскейлинг, шейдерный конвейер Liquid Glass, дизайн-систему, реестр IPC-команд, форматы конфигураций и инструкции по сборке.
 
 ---
 
@@ -74,7 +74,7 @@
 ### 3. Цвета, акценты OKLCH и пресеты
 
 - **Цвет стекла (`l-mpv-liquid-glass-tint`) и адаптация акцентов ([colorMath.ts](src/theme/colorMath.ts), [colors.ts](src/theme/colors.ts)):** доступно чистое бесцветное стекло `transparent` и все 15 оттенков из `PLAYER_THEMES` (перевод в кристаллический оптический фильтр через OKLCH в `getGlassTintShaderParams()`). Для читаемости поверх живого видео акцентные цвета автоматически адаптируются через `readableColor` в переменные `--glass-accent`, `--glass-accent-hover`, `--glass-accent-text`, `--glass-accent-rgb`, `--glass-on-accent`.
-- **Пресеты ([presetsUtils.ts](src/utils/presetsUtils.ts), [PresetsSection.tsx](src/components/settings/sections/PresetsSection.tsx)):** `SettingsPresetData` хранит `playerInterfaceTheme`, `liquidGlassStyle`, `liquidGlassBlur`, `liquidGlassRefraction`, `liquidGlassTint`, шрифт, радиус скруглений, свечение, параметры тепловой карты таймлайна (`heatmap`) и аудио-визуализатора (`visualizer`). Встроенная библиотека насчитывает 10 уникальных авторских стилей оформления (`Neon Tokyo`, `Prismatic Aurora`, `Amethyst Velvet`, `Nordic Ice`, `Obsidian Telemetry`, `Espresso Lounge`, `Ruby Glass`, `Emerald Pulse`, `Smoked OLED Glass`, `Solar Sunset`), охватывающих все вариации тем, шрифтов, Liquid Glass и визуализации; карточки отображают бейджи темы, стиля, оттенка/шашечки прозрачности, радиуса (`0px / 8px / 16px / 22px / 30px`), свечения, тепловой карты таймлайна, размытия и степени преломления. Функция `isSettingsMatchingPreset` осуществляет глубокую сверку всех визуальных параметров.
+- **Пресеты ([presetsUtils.ts](src/utils/presetsUtils.ts), [PresetsSection.tsx](src/components/settings/sections/PresetsSection.tsx)):** `SettingsPresetData` хранит `playerInterfaceTheme`, `liquidGlassStyle`, `liquidGlassBlur`, `liquidGlassRefraction`, `liquidGlassTint`, шрифт, радиус скруглений, свечение, параметры тепловой карты таймлайна (`heatmap`), режим подсветки полос (`ambient`) и аудио-визуализатора (`visualizer`). Встроенная библиотека (`BUILT_IN_PRESETS`) насчитывает 10 уникальных авторских стилей оформления: `Classic L-MPV` («Классический L-MPV»), `Crystal Glass` («Кристальное стекло»), `Night Cinema` («Ночной кинозал»), `Silent Titanium` («Тихий титан»), `Neon Tokyo` («Неоновый Токио»), `Aurora Prism` («Призма Авроры»), `Velvet Amethyst` («Бархатный аметист»), `Obsidian Studio` («Обсидиан Студио»), `Espresso Lounge` («Эспрессо Лаунж») и `Solar Horizon` («Солнечный горизонт»); карточки отображают бейджи темы, стиля, оттенка/шашечки прозрачности, радиуса (`0px / 8px / 16px / 22px / 30px`), свечения, тепловой карты таймлайна, размытия и степени преломления. Функция `isSettingsMatchingPreset` осуществляет глубокую сверку всех визуальных параметров.
 
 <details>
 <summary><strong>1. Стек технологий и Портативность</strong></summary>
@@ -95,7 +95,7 @@
     - `libmpv-2.dll` — нативная библиотека воспроизведения mpv со встроенным фильтром `vf_animejanai`.
     - `mediainfo.dll` — нативная библиотека подробного анализа MediaInfo.
     - `ffmpeg.exe` — утилита прямого извлечения аудио и субтитров.
-    - `fonts/` — автономная локальная папка шрифтов (5 встроенных гарнитур + автоматическое распознавание пользовательских файлов `.ttf`, `.otf`, `.woff`, `.woff2`).
+    - `fonts/` — автономная локальная папка шрифтов (6 встроенных `.ttf` гарнитур + автоматическое распознавание пользовательских файлов `.ttf`, `.otf`, `.woff`, `.woff2`; 5 выбираемых встроенных семейств интерфейса + Системный шрифт + декоративный `Permanent Marker`).
     - `models/onnx/` — папка пользовательских `.onnx`-моделей; совместимость зависит от операций, входов и типов данных модели и выбранного рантайма.
     - `inference/` — каталог вспомогательных библиотек инференса (`aji.dll`, DirectML, TensorRT).
     - `config/` — локальные файлы конфигурации:
@@ -104,8 +104,10 @@
       - `upscale.conf` — параметры активного режима апскейлинга, слотов и бэкенда.
       - `models_order.json` — сохраненный порядок моделей апскейлинга.
       - `presets/` — индивидуальные файлы пресетов настроек (`<название_пресета>.json`).
+      - `playlists/` — именованные пользовательские подборки (`<id>.json`, до 256 списков).
       - `context_menu.json` — пользовательская раскладка пунктов и разделителей ПКМ-меню.
-      - `custom_fonts.json` — локальный реестр активных пользовательских гарнитур.
+      - `analytics.json` — локальная статистика просмотров и производительности (до 365 дней и 200 медиафайлов).
+      - `backups/` — ротируемые резервные копии `settings.json` и `context_menu.json` (до 10 версий).
     - `data/` — локальные рабочие данные приложения:
       - `webview/` — изолированный пользовательский профиль и кэш движка WebView2.
       - `cache/` — дисковый кэш приложения:
@@ -115,9 +117,8 @@
         - `shaders/` (`gpu-shader-cache-dir`) — портативный кэш скомпилированных GPU-шейдеров mpv / D3D11 / libmpv.
         - `icc/` (`icc-cache-dir`) — портативный кэш калибровки цвета и 3D LUT профилей.
         - `liquid_glass/` — портативный кэш встроенных GLSL/Lua-шейдеров темы Liquid Glass с валидацией по BLAKE3 (`.assets-hash`).
-        - `watch_later/` (`watch-later-directory`) — портативный каталог сохранения состояний и позиций mpv (`save-position-on-quit`).
         - `ebu128/` — дисковый кэш измерений громкости EBU R128.
-        - `subtitles/` — кэш разобранных дорожек субтитров. Профили тепловых карт хранятся отдельно в `data/cache/waveforms/` (ключи BLAKE3).
+        - `subtitles/` — кэш разобранных дорожек субтитров (`l_mpv_sub_v4`, до 500 файлов). Профили тепловых карт хранятся отдельно в `data/cache/waveforms/` (ключи BLAKE3, до 500 файлов / 150 МиБ в каждой подпапке). *(Устаревший `data/cache/watch_later/` автоматически удаляется при миграции кэша; состояния mpv хранятся в `config/watch_later/`.)*
     - `logs/` — локальные журналы работы и диагностика (`mpv.log`, `current_vf_ai.log`, `error.log`, `compile_<engine>.log`).
     - `screenshots/` — папка сохранения кадров по умолчанию.
 
@@ -131,17 +132,20 @@
 
 ```
 L-MPV/
-├── assets/                               # Статические визуальные материалы, баннеры и скриншоты (banner, ai-upscale, subtitled-window)
+├── assets/                               # Статические визуальные материалы, баннеры и скриншоты (18 файлов)
 ├── src/                                  # Фронтенд (React 19.3 + TypeScript 5.9 + Vite 7)
 │   ├── assets/                           # Статические ресурсы, иконки, текстуры и шрифты
-│   │   ├── fonts/                        # Встроенные гарнитуры (Inter, JetBrainsMono, Manrope, Outfit, PlusJakartaSans)
+│   │   ├── fonts/                        # Встроенные гарнитуры (Inter, JetBrainsMono, Manrope, Outfit, PermanentMarker, PlusJakartaSans, README.txt)
 │   │   └── noise-1.png                   # Высокочастотная текстура дизеринга (Debanding) из youtube-ambilight для устранения бандинга
 │   ├── components/                       # Компоненты интерфейса (feature-папки, в каждой barrel index.ts)
 │   │   ├── player/                       # Оболочка плеера:
 │   │   │   ├── index.ts                  # Реэкспорт оболочки (Titlebar, PlayerControls, Timeline, ...)
-│   │   │   ├── AmbientOverlay.tsx        # Модульный оверлей AmbiLight: бесшовный холст маски затухания света и дизеринг
-│   │   │   ├── ambilightShadowRenderer.ts # Математический рендерер маски AmbiLight: 256-шаговая степенная кривая спада, эллиптические углы, клиновидные полигоны отсечения
-│   │   │   ├── Titlebar.tsx              # Шапка окна (логотип, по центру название файла, интерактивный бейдж времени, кнопки окна)
+│   │   │   ├── ambient/                  # Подсветка чёрных полос AmbiLight (AmbientOverlay.tsx, AmbilightRenderer.ts, falloffMath.ts, index.ts)
+│   │   │   ├── GlassHud.tsx              # Угловые HUD OSD-тосты и уведомления об ошибках
+│   │   │   ├── EmptyScreen.tsx           # Стартовый экран без открытого файла (+ emptyScreenBrand.ts, мгновенный SVG первого кадра + ленивый импорт интерактива)
+│   │   │   ├── empty-screen/             # Интерактивный стартовый экран: DotGridField, DotGridCanvasRenderer, dotGridSimulation, EmptyScreenInteractive, EtherBrandMark, EtherBrandRenderer, etherBrandShader, pointerOcclusion, StaticBrandSvg, themePalette, emptyScreenTypes
+│   │   │   ├── ScreenshotFlashOverlay.tsx # Миниатюра скриншота в правом нижнем углу с плавным линейным полётом к кнопке камеры
+│   │   │   ├── Titlebar.tsx              # Шапка окна (логотип, плавная смена названия трека по центру, интерактивный бейдж времени, кнопки окна)
 │   │   │   ├── FileDragPreview.tsx       # Подпись внешнего перетаскиваемого файла рядом с курсором; иконка по расширению, для видео — значок приложения
 │   │   │   ├── PlayerControls.tsx        # Нижняя плавающая «таблетка» управления (смена дорожек со скроллом на 7 позиций, скачивание, скриншот, плейлист, скорость); публикует фактический bottom панели в --player-controls-bottom
 │   │   │   ├── controls/                 # Модульные раскладки панели управления и меню дорожек:
@@ -158,6 +162,16 @@ L-MPV/
 │   │   │   │   ├── VolumeMorphIcon.tsx   # Монолитный рупор громкости с динамическими дугами звука и крестиком Mute
 │   │   │   │   ├── FullscreenMorphIcon.tsx # Четыре угловые скобки рамки с пружинной трансформацией входа/выхода из Fullscreen
 │   │   │   │   ├── PinMorphIcon.tsx      # Канцелярская кнопка с поворотом 45° -> 0° и пружинным прижатием поверх всех окон
+│   │   │   │   ├── CameraShutterMorphIcon.tsx # Затвор камеры со вспышкой и состоянием приёма миниатюры скриншота
+│   │   │   │   ├── SeekStepMorphIcon.tsx # Иконка шага перемотки с импульсом направления
+│   │   │   │   ├── SkipTrackMorphIcon.tsx # Иконка переключения трека с откликом смены
+│   │   │   │   ├── AudioLinesMorphIcon.tsx # Векторные полосы аудио с живым откликом
+│   │   │   │   ├── VisualizerMorphIcon.tsx # Морфинг-иконка аудио-визуалайзера
+│   │   │   │   ├── PlaylistMorphIcon.tsx # Морфинг-иконка панели плейлиста
+│   │   │   │   ├── RepeatMorphIcon.tsx   # Циклический морфинг режимов повтора (Выкл / Плейлист / Трек)
+│   │   │   │   ├── ShuffleMorphIcon.tsx  # Пружинный переворот стрелок перемешивания
+│   │   │   │   ├── SubtitlesMorphIcon.tsx # Заполнение контура и удлинение строк субтитров
+│   │   │   │   ├── useControlPopover.ts  # Общий хук позиционирования и жизненного цикла поповеров панели управления
 │   │   │   │   ├── types.ts              # Интерфейсы пропсов и состояний элементов управления
 │   │   │   │   └── track-popover/        # Модульные подкомпоненты всплывающих меню дорожек:
 │   │   │   │       ├── index.ts          # Реэкспорт компонентов дорожек
@@ -169,10 +183,18 @@ L-MPV/
 │   │   │   ├── useLiveScrubbing.ts       # Троттлированный live-превью seek (120 мс, rAF-перепланировка, отмена на отпускании)
 │   │   │   ├── useNeonPulse.ts           # Neon Pulse Wave: ключ рестарта анимации + страховочный таймер снятия кольца (600 мс)
 │   │   │   ├── TimeDisplay.tsx           # Интерактивный компонент отображения времени с переключением формата по клику
+│   │   │   ├── time-display/             # Вертикальная прокрутка цифр времени (AnimatedTimeDigits.tsx, timeDigitTokens.ts, useTimeDigitRoll.ts)
+│   │   │   ├── playlistScroll.ts         # Расчёт безопасного reveal-скролла к активной строке плейлиста
 │   │   │   ├── ContextMenu.tsx           # Кастомное ПКМ-меню (дорожки, расположение/формат времени, скорость, вид, масштабирование, подсветка)
 │   │   │   ├── contextMenu/              # Модульная подсистема контекстного меню:
+│   │   │   │   ├── index.ts              # Реэкспорт модулей контекстного меню
 │   │   │   │   ├── contextMenuBuilder.tsx # Фабрика элементов меню, обработчиков действий и состояний
-│   │   │   │   └── contextMenuGrouping.ts # Алгоритм разбиения подменю на изолированные островные карточки-группы
+│   │   │   │   ├── contextMenuGrouping.ts # Алгоритм разбиения подменю на изолированные островные карточки-группы
+│   │   │   │   ├── ContextMenuSubmenu.tsx # Анимация появления/скрытия подменю (направленный выезд в L-MPV и мгновенный рендер в Liquid Glass)
+│   │   │   │   ├── ContextMenuGroupCard.tsx # Карточка-островок стиля «Капсула» с изолированным скользящим маркером наведения
+│   │   │   │   ├── useMenuHoverRail.ts    # Zero-rerender расчёт координат и перетекания подсветки .context-menu__hover-rail
+│   │   │   │   ├── MenuHoverIcons.tsx     # 18px SVG-иконки с CSS d:path/векторным морфом без обрезки (папка, книга, эквалайзер и др.)
+│   │   │   │   └── menuIconMotion.ts      # Реестр профилей микродвижения векторных иконок меню (morph/spin/rotate-90/pop)
 │   │   │   ├── heatmap/                  # Модульная подсистема тепловой карты таймлайна (Activity Heatmap):
 │   │   │   │   ├── index.ts              # Фасад и реэкспорт компонентов тепловой карты
 │   │   │   │   ├── WaveformActivityStrip.tsx # Аппаратно-ускоренная Canvas-полоса рельефа над панелью/таймлайном
@@ -190,7 +212,7 @@ L-MPV/
 │   │   │   ├── SavedPlaylistPanel.tsx    # Панель библиотеки сохраняемых плейлистов: создание, переименование, удаление, импорт/экспорт M3U8, Drag & Drop
 │   │   │   ├── SavedPlaylistSource.tsx   # Индикатор и переключатель активного источника воспроизведения
 │   │   │   ├── WatchProgressBar.tsx      # Визуальный индикатор прогресса просмотра файла и отметка завершения
-│   │   │   ├── AudioVisualizer.tsx       # Canvas-визуалайзер аудио-волн (Waveform / Spectrum / Bars)
+│   │   │   ├── AudioVisualizer.tsx       # Canvas-визуалайзер аудио-волн (9 режимов, 14 палитр; подмодули в visualizer/: types.ts, themes.ts, renderModes.ts, index.ts)
 │   │   │   ├── SeekIndicator.tsx         # Направленная SVG-шкала перемотки и накопление секунд
 │   │   │   ├── VolumeIndicator.tsx       # Координатор экранного индикатора громкости (0–150%, переключение шкала / OSD)
 │   │   │   └── volume-indicator/         # Модули индикатора громкости:
@@ -215,7 +237,8 @@ L-MPV/
 │   │   │   ├── BitrateSparkline.tsx      # Мемоизированный векторный SVG Sparkline-график битрейта (изолирован от тиков воспроизведения)
 │   │   │   ├── DetailedMediaInfoModal.tsx # Резервное модальное окно MediaInfo внутри плеера
 │   │   │   ├── StandaloneMediaInfoWindow.tsx # Автономное изолированное окно MediaInfo (655x685, Always on Top с Pin, Drag&Drop, запуск из Проводника, стиль «Капсула» с островной архитектурой и модульной сеткой 160px, наследование цвета темы плеера во всех стилях, холодная гидратация с диска)
-│   │   │   ├── ChaptersModal.tsx         # Окно навигации по главам (Chapters): минипревью первого кадра на таймкоде главы, автоскролл к активной главе, адаптация под стиль «Капсула» (островок заголовка со счётчиком `номер / всего`, кнопка закрытия и карточка списка), «Модерн» и «Классический»
+│   │   │   ├── ChaptersModal.tsx         # Окно навигации по главам (Chapters): минипревью первого кадра на таймкоде главы, автоскролл к активной главе, SelectionRail, адаптация под стиль «Капсула» (островок заголовка со счётчиком `номер / всего`, кнопка закрытия и карточка списка), «Модерн» и «Классический»
+│   │   │   ├── chapters/ChapterThumbnail.tsx # Карточка миниатюры главы с шиммером до onLoad и плавным blur-to-sharp проявлением
 │   │   │   ├── UpdateModal.tsx           # Модальное окно информирования, Changelog и управления обновлениями/откатом (синхронизация с фоновым установщиком, адаптация под «Капсулу» и классические стили)
 │   │   │   ├── update/                   # Модульные компоненты подсистемы обновлений:
 │   │   │   │   ├── updateTypes.ts        # Типы (UpdateInfo, UpdateProgress) и чистые утилиты версий/байтов
@@ -244,15 +267,32 @@ L-MPV/
 │   │   │   ├── MarkdownRenderer.tsx      # Компонент безопасного рендеринга Markdown (списки изменений, документация, интерактивные блоки <details>/<summary>)
 │   │   │   ├── LiquidProgressFill.tsx    # Универсальный бесшовный физический индикатор жидкой заливки прогресса (Catmull-Rom сплайны, Zero-Allocation RAF)
 │   │   │   ├── CopyCheckMorphIcon.tsx    # Анимированная трансформация двух листочков копирования в зелёную галочку с автовозвратом
+│   │   │   ├── ExportCheckMorphIcon.tsx  # Морфинг-индикатор экспорта в PNG/JSON и файл с подтверждением
 │   │   │   ├── EyeMorphIcon.tsx          # Анимированное перечёркивание глаза с сохранением 1:1 пропорций Lucide Eye
-│   │   │   └── RefreshMorphIcon.tsx      # Анимированная иконка обновления (соосное вращение 360°, аппаратный CSS-спиннинг при фоновой загрузке)
+│   │   │   ├── RefreshMorphIcon.tsx      # Анимированная иконка обновления (соосное вращение 360°, аппаратный CSS-спиннинг при фоновой загрузке)
+│   │   │   ├── RollingDigits.tsx         # Компонент вертикальной прокрутки цифр громкости и скорости поверх RollingDigitStrip
+│   │   │   ├── rolling-digits/           # Общий рендерер и токенайзер прокрутки разрядов (RollingDigitStrip.tsx, numericDigitTokens.ts, useNumericDigitRoll.ts)
+│   │   │   ├── WatchedCheckIcon.tsx      # Пропорциональная векторная галочка просмотренного файла с stroke-draw анимацией
+│   │   │   ├── PlayingEqualizerBars.tsx  # Трёхполосный эквалайзер активного трека на GPU-кейфреймах
+│   │   │   ├── ShimmerSkeleton.tsx       # Шиммер-скелетоны загрузки
+│   │   │   ├── TrackRadioDot.tsx         # Неоновая радио-точка выбранных пунктов меню и списков
+│   │   │   └── morphIconPrimitives.tsx   # Общие SVG-примитивы и центр трансформации для морфинг-иконок
+│   │   ├── motion/                       # Подсистема декларативных анимаций и Motion-хуков:
+│   │   │   ├── PlayerMotionProvider.tsx  # LazyMotion (domAnimation) провайдер оболочки плеера
+│   │   │   ├── MotionSurface.tsx         # Единый присутствующий контейнер окон, поповеров и панелей (L-MPV / Liquid Glass fadeOnly)
+│   │   │   ├── SelectionRail.tsx         # Аппаратный скользящий рельс активных вкладок и списков
+│   │   │   ├── motionPresets.ts          # Кривые, длительности и helper shouldUseGlassFadeOnly
+│   │   │   ├── useMotionAllowed.ts       # Реактивная проверка флага анимаций и prefers-reduced-motion
+│   │   │   ├── useLiquidGlassShaderActive.ts # Подписка на активность GLSL-шейдера Liquid Glass
+│   │   │   ├── useSurfaceDismiss.ts      # Безопасное закрытие анимированной поверхности по Escape/backdrop
+│   │   │   └── useCountUpValue.ts        # Одиночный и пакетный (single-rAF) CountUp-хуки (useCountUpValue, useCountUpProgress)
 │   │   ├── settings/                     # Экран настроек и вкладки (Sidebar-форма + общий контент модалки):
 │   │   │   ├── SettingsPanel.tsx          # Sidebar-форма: адаптивная геометрия, динамический scroll-spy, реестр секций, lazy-mount тяжёлых вкладок
 │   │   │   ├── tabs/                      # Вкладки настроек:
 │   │   │   │   ├── GeneralSettingsTab.tsx    # Основные настройки (6 эргономичных блоков: язык, скриншоты, воспроизведение и окна, аудиодорожки и субтитры, качество видео и звука, контекстное меню ПКМ). Блок видео/аудио собран на тайлах OptionTile (4 карточки в сетке auto-fit 240px)
 │   │   │   │   ├── AppearanceSettingsTab.tsx # Эргономичный дизайн: темы, прозрачность, скругление, масштаб, шрифты, стиль панели, 6 позиций времени, 4 формата
 │   │   │   │   ├── HotkeysSettingsTab.tsx    # Управление горячими клавишами и биндами
-│   │   │   │   ├── SystemSettingsTab.tsx     # Вкладка «Система»: по умолчанию свёрнутые характеристики, кеш, интеграции Windows и журнал операций; модульный дашборд SystemDiagnosticsSummary + diagnostics/ (3 смысловых блока, уникальные иконки без точек, кнопки действий)
+│   │   │   │   ├── SystemSettingsTab.tsx     # Вкладка «Система»: по умолчанию свёрнутые характеристики, кеш, интеграции Windows и журнал операций; модульный дашборд SystemDiagnosticsSummary + diagnostics/ (DiagnosticGroupCard, DiagnosticRow, DiagnosticsCards, formatDiagnostics)
 │   │   │   │   └── ContextMenuSettingsTab.tsx # Интерактивный Drag-and-Drop редактор контекстного меню ПКМ (@dnd-kit)
 │   │   │   ├── sections/                  # Секции настроек:
 │   │   │   │   ├── PresetsSection.tsx        # Секция управления пресетами («Мои пресеты» и «Готовые стили») с унифицированными кнопками
@@ -261,6 +301,15 @@ L-MPV/
 │   │   │   │   ├── AppIconSettingsSection.tsx # Выбор одной из 20 расцветок логотипа L-MPV (10 градиентных и 10 однотонных) в реальном времени
 │   │   │   │   └── HeatmapSettingsSection.tsx # Компактная секция настроек тепловой карты (стили, источники данных, палитры, геометрия, очистка кэша)
 │   │   │   ├── components/                # Переиспользуемые компоненты настроек:
+│   │   │   │   ├── AnalyticsSettingsSection.tsx # Секция локальной аналитики во вкладке «Система» (KPI, графики, диаграммы, таблицы)
+│   │   │   │   ├── analytics/                # Модульные визуализации аналитики:
+│   │   │   │   │   ├── AnalyticsKpiGrid.tsx  # 4 KPI-карточки (время, файлы/скорость, AI-апскейл, запуски/GPU/дропы)
+│   │   │   │   │   ├── AnalyticsActivityChart.tsx # График активности по дням (7/14/30д) и 24-часовой профиль времени суток
+│   │   │   │   │   ├── AnalyticsDonutCard.tsx # Интерактивные кольцевые диаграммы (разрешения, видеокодеки)
+│   │   │   │   │   ├── AnalyticsFeatureBars.tsx # Полосы долей (GPU vs CPU, AI, субтитры, Liquid Glass)
+│   │   │   │   │   ├── AnalyticsFormatsCard.tsx # Таблица форматов и контейнеров
+│   │   │   │   │   ├── AnalyticsLanguagesCard.tsx # Распределение языков аудио и субтитров
+│   │   │   │   │   └── AnalyticsMediaCard.tsx   # Пагинированные списки «Частые / Недавние» медиафайлы
 │   │   │   │   ├── CacheSettingsSection.tsx # Категория кеша: загрузка, очистка и копирование путей
 │   │   │   │   ├── LoggingSettingsSection.tsx # Секция управления расположением, статусом и диагностикой лог-файлов
 │   │   │   │   ├── logging/                  # Модульные подкомпоненты настроек логирования:
@@ -299,6 +348,7 @@ L-MPV/
 │   │   │   ├── GpuHardwareCard.tsx       # Информационная карточка обнаруженного GPU (локализованный VRAM, рекомендации)
 │   │   │   ├── BackendOptionCard.tsx     # Интерактивная карточка выбора бэкенда инференса (DirectML / TensorRT) со статусными бейджами
 │   │   │   ├── EngineDownloadProgress.tsx # Карточка прогресса скачивания и распаковки библиотек инференса
+│   │   │   ├── downloadStage.ts          # Типизированное форматирование стадий загрузки/распаковки (DownloadStepAction/Component)
 │   │   │   ├── BackendSelector.tsx       # Селектор DirectML / TensorRT, кнопки скачивания, удаления и композиция подкомпонентов
 │   │   │   ├── ModelListItem.tsx         # Карточка модели с Drag-and-Drop, избранным и React.memo; без редактора хоткея
 │   │   │   ├── ModelTensorRtAction.tsx   # Статус/прогресс TensorRT и кнопки сборки/перекомпиляции с общими токенами стиля
@@ -344,7 +394,8 @@ L-MPV/
 │   │   │   └── scroll-edge-fade.css      # Плавное затухание краёв прокрутки
 │   │   ├── primitives/                   # Базовые UI-примитивы
 │   │   │   ├── components.css            # Стандартизированная дизайн-система компонентов (.glass-panel, .glass-section, .glass-tile, .btn, .badge, .kbd-chip)
-│   │   │   └── close-actions.css         # Унифицированные кнопки закрытия/сворачивания
+│   │   │   ├── close-actions.css         # Унифицированные кнопки закрытия/сворачивания
+│   │   │   └── rolling-digits.css        # Общие стили клипированной вертикальной прокрутки цифр (время, громкость, скорость)
 │   │   ├── player/                       # Стили поверхностей плеера поверх видео
 │   │   │   ├── titlebar.css              # Кастомная шапка окна и бейдж времени
 │   │   │   ├── video-area.css            # Область видео и вотермарка
@@ -352,6 +403,7 @@ L-MPV/
 │   │   │   ├── visualizer.css            # Стили аудио-визуалайзера (14 палитр, режимы над таймлайном, в тулбаре и в шкале)
 │   │   │   ├── file-drag-preview.css     # Плашка предпросмотра при Drag & Drop
 │   │   │   ├── drop-overlay.css          # Оверлей зоны перетаскивания файлов
+│   │   │   ├── screenshot-flash.css      # Анимация миниатюры скриншота и перелёта в камеру
 │   │   │   ├── context-menu.css          # Кастомное ПКМ-меню и островные группы подменю
 │   │   │   ├── side-panel.css            # Боковая панель глав
 │   │   │   ├── explorer-panel.css        # Стили встроенного файлового проводника
@@ -410,6 +462,8 @@ L-MPV/
 │   │   ├── seekUtils.ts                  # Настраиваемый шаг перемотки (1–300 сек) и события SeekIndicator
 │   │   ├── externalTrackLoader.ts        # Единая загрузка внешних аудиодорожек и субтитров (диалог, IPC, loadTracks, OSD и проверка расширений)
 │   │   ├── playbackPolling.ts            # Интервалы опроса до готовности видео и при обычной паузе
+│   │   ├── playlistState.ts              # Дедупликация и оптимистичное обновление активного элемента плейлиста без мерцания
+│   │   ├── screenshotFeedback.ts         # Координация событий захвата и анимации миниатюры скриншота
 │   │   ├── volumeFeedback.ts             # Событие экранной громкости, включение и выбор шкалы/OSD
 │   │   ├── timelinePreviewPreference.ts    # Сохраняемый переключатель кадра при наведении
 │   │   ├── dndCoordinates.ts             # Пересчёт экранных смещений dnd-kit в локальные координаты CSS zoom
@@ -444,6 +498,7 @@ L-MPV/
 │   │   ├── useSavedPlaylists.ts          # Управление состоянием сохраняемых плейлистов, реактивное обновление
 │   │   ├── useWatchHistory.ts            # Отслеживание истории просмотра и прогресса файлов без избыточных запросов
 │   │   ├── useOverlayDismiss.ts          # Универсальный хук закрытия оверлеев, дроверов, модальных окон и контекстного меню (Escape, клик вне, прокрутка, блокировка подложки)
+│   │   ├── usePendingRowCollapse.ts      # Отложенное 185ms схлопывание строки перед удалением с гарантированным сохранением при размонтировании
 │   │   ├── useAppUpdater.ts              # Централизованный хук фонового обновления (download_and_stage_update, прогресс BLAKE3, готовность к перезапуску/выходу)
 │   │   └── useVideoBitrate.ts            # Хук синхронизированного с кадром (PTS) мгновенного битрейта и истории Sparkline (шаг 0.5 с без GOP/EMA-задержки)
 │   ├── App.tsx                           # Главный контейнер (клики, IDLE, Drag&Drop, Hotkeys, Zoom/Pan, Wheel Vol, модалки; использует useOsd). SettingsModal и SettingsPanel загружаются через React.lazy, стиль настроек хранится в l-mpv-ui-settings-style
@@ -514,10 +569,19 @@ L-MPV/
 │   │   │   ├── verification_cache.rs     # Постоянный кэш BLAKE3 с проверкой метаданных и контекста сборки
 │   │   │   ├── hardware.rs               # Аппаратный анализ GPU через DXGI, определение SM-архитектуры
 │   │   │   ├── config.rs                 # Пути каталогов, окружение DLL, сканирование models/onnx, генерация upscale.conf
-│   │   │   ├── downloader.rs             # Загрузчик DirectML/TensorRT, распаковка архивов tar.exe, очистка
-│   │   │   ├── engine_builder.rs         # Сборка движков TensorRT (.engine), автоконвертация FP32 в FP16, aji_harness и trtexec
+│   │   │   ├── downloader.rs             # Загрузчик DirectML/TensorRT, дельта-повтор core (`can_reuse_trt_core`), распаковка tar.exe, очистка
+│   │   │   ├── engine_builder.rs         # Прямая сборка движков TensorRT (.engine) через trtexec.exe, автоконвертация FP32 в FP16
+│   │   │   ├── operation.rs              # Атомарная межпроцессная блокировка операций апскейла (config/.upscale.os-lock)
 │   │   │   └── controller.rs             # Применение настроек к libmpv, переключение по хоткеям, перерисовка кадров
-│   │   ├── ambient.rs                    # Контроллер подсветки полос (Off / Blur / AmbiLight / Color)
+│   │   ├── analytics/                    # Модульная подсистема локальной аналитики (config/analytics.json):
+│   │   │   ├── mod.rs                    # Фасад модуля и IPC-команды (get_analytics_summary, set_analytics_enabled, reset_analytics)
+│   │   │   ├── types.rs                  # Структуры AnalyticsStore, DailyAnalytics, MediaConsumptionItem, AnalyticsSummary
+│   │   │   └── collector.rs              # Безопасный аккумулятор тиков воспроизведения, классификация и атомарный сброс на диск
+│   │   ├── ambient.rs                    # Контроллер подсветки полос (Off / Blur / AmbiLight; устаревшие значения нормализуются в Off)
+│   │   ├── liquid_glass.rs               # Мост Rust <-> Lua/GLSL шейдерного стекла и портативный кэш (data/cache/liquid_glass/)
+│   │   ├── liquid_glass/                 # Шейдерные ассеты Liquid Glass (floating_glass.glsl, glass.lua, lmpv_liquid_glass.lua)
+│   │   ├── metadata/                     # Извлечение аудио/видео тегов и обложек через lofty (extractor.rs, types.rs, mod.rs)
+│   │   ├── smtc/                         # Нативная интеграция Windows SMTC через souvlaki (manager.rs, types.rs, mod.rs)
 │   │   ├── app_icon/                     # Модульная подсистема динамических расцветок иконки приложения:
 │   │   │   ├── mod.rs                    # Фасад модуля, IPC-команды set_app_icon_variant/sync_window_app_icon и координация окон
 │   │   │   ├── presets.rs                # 20 расцветок (10 градиентных и 10 однотонных), 6 слоёв icon.ico, GRPICONDIR и .ico
@@ -547,7 +611,9 @@ L-MPV/
 │   ├── nsis/                             # Хуки NSIS-инсталлятора
 │   ├── build.rs                          # Build-скрипт Tauri
 │   ├── examples/                         # Утилиты сборки и верификации:
-│   │   └── gen_checksums.rs              # Генератор манифеста контрольных сумм checksums.json (BLAKE3)
+│   │   ├── gen_checksums.rs              # Генератор манифеста контрольных сумм checksums.json (BLAKE3)
+│   │   ├── dev_verify_runtime.rs         # Автономная проверка совместимости и рантайма
+│   │   └── heatmap_probe.rs              # Утилита замера и отладки профилей тепловой карты
 │   └── binaries/                         # Нативные бинарники для dev-сборки и bundle resources (gitignored):
 │       ├── libmpv-2.dll                  # Медиадвижок MPV (со встроенным vf_animejanai)
 │       ├── mediainfo.dll                 # Подробный анализ MediaInfo
@@ -556,15 +622,26 @@ L-MPV/
 │   └── build_check.bat                   # Быстрый cargo check бэкенда (портативный, без хардкода путей)
 ├── docs/
 │   └── archive/old-banners/              # Архив старых баннеров
-├── scripts/                              # Утилиты конвертации и регрессионного аудита:
+├── licenses/                             # Лицензии сторонних компонентов (libmpv, FFmpeg, MediaInfo, Lucide, Motion, dnd-kit)
+├── scripts/                              # Утилиты конвертации, юнит-тесты и регрессионного аудита:
 │   ├── convert_fp16.py                   # Автономная конвертация ONNX моделей в половинную точность FP16
 │   ├── check-color-system.cjs            # Регрессионная проверка 630 сочетаний тем и акцентов на контрастность
+│   ├── check-liquid-glass-colors.cjs     # Проверка независимости режима Liquid Glass, палитры, акцента, размытия, преломления и дисперсии
 │   ├── check-interaction-states.cjs      # Проверка состояний hover/selected и колец фокуса на поверхностях
 │   ├── check-surface-opacity.cjs         # Проверка формул непрозрачности при uiOpacity = 10%, 50%, 88%, 100%
 │   ├── check-settings-alignment.cjs      # Проверка общих правил выравнивания и чекбоксов
 │   ├── check-builtin-presets.cjs         # Проверка применения готовых стилей
 │   ├── check-context-menu-dnd.cjs        # Геометрия сортировки меню/моделей при разных масштабах
-│   └── check-context-menu-drag-preview.cjs # Появление копии при отложенном измерении dnd-kit
+│   ├── check-context-menu-drag-preview.cjs # Появление копии при отложенном измерении dnd-kit
+│   ├── empty-screen-simulation.test.mjs  # Тесты пружинной физики Dot Grid, Liquid Ether маски и парсера палитр
+│   ├── time-digit-tokens.test.mjs        # Тесты токенизации разрядов таймера
+│   ├── numeric-digit-tokens.test.mjs     # Тесты выравнивания целых и дробных разрядов (громкость/скорость)
+│   ├── playlist-scroll.test.mjs          # Тесты диффинга плейлиста, оптимистичного переключения и границ скролла
+│   ├── mediainfo-parser.test.mjs         # Тесты разбора MediaInfo и фильтрации Maximum bit rate
+│   ├── context-menu-motion.test.mjs      # Тесты профилей векторного наведения иконок контекстного меню
+│   ├── download-stage.test.mjs           # Тесты локализованного форматирования этапов скачивания AI-движков
+│   ├── follow-scroll.test.mjs            # Тесты плавной автопрокрутки субтитров
+│   └── motion-presets.test.mjs           # Тесты пресетов движения и fade-only режима Liquid Glass
 ├── models/                               # Корневой каталог нейросетей
 │   └── onnx/                             # Универсальная папка для размещения ONNX-моделей
 ├── inference/                            # Папка для библиотек инференса (aji.dll, DirectML, TensorRT)
@@ -591,7 +668,7 @@ L-MPV/
 - **HDR & Color Management:** `target-colorspace-hint=yes`, `tone-mapping=auto` (настраиваемый: auto/bt.2446a/spline/bt.2390), `hdr-compute-peak=yes`, `gamut-mapping-mode=perceptual`, восстановление контраста `hdr-contrast-recovery` (0.0..2.0).
 - **Скриншоты и Тонмаппинг HDR/Dolby Vision:** `screenshot-format=png`, `screenshot-template=%F-%#04n`, `screenshot-tag-colorspace=no`; последняя опция отключает добавление исходных тегов цветового пространства к снимку. Фактический результат HDR-снимка зависит от версии mpv и параметров вывода; качество преобразования проверяется на конкретном материале.
   - При сохранении `take_screenshot` использует существующий разбор глубины декодированного и аппаратного пиксельных форматов: для 8 бит устанавливает `screenshot-high-bit-depth=no`, для большей или неизвестной глубины — `yes`. PNG хранит 8 либо 16 бит на канал, поэтому 10/12-битные кадры сохраняются в 16-битном контейнере без принудительного снижения до 8 бит. Текущий режим преобразования цветов в sRGB сохранён.
-  - Имя снимка: `<имя видео без расширения>-0001.png`. Штатный шаблон mpv `%F-%#04n` выбирает первый свободный номер для этого имени в выбранной папке, включая после перезапуска; существующие файлы не перезаписываются. Каталог задаётся через `screenshot-directory` и сохраняется в `config/settings.json`. Команда `screenshot video` и копирование кадра в буфер не меняют своих режимов.
+  - Имя снимка: `<имя видео без расширения>-0001.png`. Штатный шаблон mpv `%F-%#04n` выбирает первый свободный номер для этого имени в выбранной папке, включая после перезапуска; существующие файлы не перезаписываются. Каталог задаётся через `screenshot-directory` и сохраняется в `config/settings.json`. Режим захвата задаёт настройка `screenshot_subtitles`: выключена — `screenshot video` (только видеоряд), включена — `screenshot subtitles`; отдельные команды `take_screenshot_with_subtitles` и `copy_frame_to_clipboard_with_subtitles` снимают с субтитрами при любом положении настройки. Флаг `subtitles` (дефолт mpv) рендерит субтитры силами libass, поэтому в кадр попадает ровно то, что видно на экране (скрытые субтитры не появятся), а OSD в кадр не попадает — для него понадобился бы флаг `window`. Поведение флагов зависит от VO и используется тот же механизм, что и раньше.
 - **Аудиовывод и обработка:**
   - Драйвер Windows WASAPI: `ao=wasapi`, `audio-buffer=0.2`.
   - Авто-конфигурация каналов: `audio-channels=auto-safe`, `audio-pitch-correction=yes` (scaletempo2).
@@ -678,11 +755,11 @@ L-MPV/
 
 5. **Уровень 5: Манифест релиза и транзакционное автообновление (`updater.rs`):**
    - Утилита `gen_checksums.rs` генерирует манифест `checksums.json`: `algorithm: "blake3"` и отображение имён файлов в их BLAKE3-хеши. Размеры загрузок проверяются отдельно по метаданным assets GitHub.
-   - `updater.rs` скачивает отдельные бинарники в уникальный каталог `.updates-<pid>-<id>`. Неудачная загрузка удаляет только свой staging; после передачи скрипту каталог сохраняется для применения или диагностики ошибки. `updater/apply.ps1` сериализует применение через OS-блокировку `.update-apply.lock`, а `transaction.rs` генерирует `update.bat` с резервным копированием, откатом заменённых файлов и удалением добавленных компонентов при сбое. Ожидание освобождения файлов работает без консольного ввода.
+   - `updater.rs` скачивает отдельные бинарники в уникальный каталог `.updates-<pid>-<id>`. Неудачная загрузка удаляет только свой staging; после передачи скрипту каталог сохраняется для применения или диагностики ошибки. `updater/apply.ps1` сериализует применение через OS-блокировку `.update-apply.lock`, а `transaction.rs` генерирует `update.bat` с проверкой эксклюзивного доступа `FileShare.None` без изменения timestamp-ов (вместо `type NUL >>`), циклами retry на этапах бэкапа (`8` попыток), замены (`12` попыток) и отката (`5` попыток), логированием проблемного файла (`FAILED_FILE`) в `logs/error.log`, выходом `cd ..` **до** перезапуска плеера (чтобы не удерживать дескриптор папки) и фоновым удалением staging-каталога. Поддерживаются быстрое фоновое обновление (`download_and_stage_update`, `restart_and_apply_update` с возвратом активного видео через `config/update_resume.json`) и откат на прошлые релизы.
 
 </details>
 - **`types.rs` (Типизированные DTO и Модели Состояния):**
-  - `ModelFileItem`: метаданные ONNX-модели (имя, путь, размер, присвоенный слот 1001+, флаг скомпилированного `.engine` под 1080p).
+  - `ModelFileItem`: метаданные ONNX-модели (имя, путь, размер, присвоенный слот `1..9` либо `0` для остальных, флаг скомпилированного `.engine` под 1080p).
   - `UpscaleSettings`: активный режим (`Off` / `Ai`), целевой бэкенд (`DirectML` / `TensorRT`), выбранный слот.
   - `UpscaleStatus`: физическое наличие компонентов (`*_present`), необходимость обновления DirectML/TensorRT (`*_update_required`), несоответствие DLL сборке (`player_update_required`), попытку загрузки библиотек в процесс (`runtime_restart_required`), список моделей и GPU. Физическое наличие не равно подтверждённой совместимости; `ModelFileItem.engine_outdated` помечает кэши для пересборки.
   - `GpuHardwareInfo`: наименование адаптера, вендор (NVIDIA, AMD, Intel, Apple, Qualcomm), объем VRAM в байтах (`vram_bytes`), SM-архитектура, рекомендация оптимального бэкенда.
@@ -700,8 +777,8 @@ L-MPV/
   - Выдача архитектурных рекомендаций для сборки TensorRT 11.
 - **`config.rs` (Файловая Система, Окружение и Конфигурация):**
   - Разрешение путей портативного плеера: `models/onnx/`, `inference/`, `config/upscale.conf`.
-  - Модификация переменной среды окружения процесса `PATH` для динамической загрузки DLL рантаймов инференса (`nvinfer.dll`, `DirectML.dll`, `aji.dll`).
-  - Сканирование каталога `models/onnx/` с естественной сортировкой (Natural Sort) и динамическим назначением слотов (1001, 1002...).
+  - Модификация переменной среды окружения процесса `PATH` для динамической загрузки DLL рантаймов инференса (`nvinfer_11.dll`, `DirectML.dll`, `aji.dll`).
+  - Сканирование каталога `models/onnx/` с учётом `config/models_order.json` и естественной сортировки (Natural Sort), назначая слоты `1..9` первым девяти моделям (`0` — остальным).
   - Генерация атомарного файла `config/upscale.conf`.
 - **`downloader.rs` (Асинхронный Менеджер Загрузки и Распаковки Рантаймов):**
   - Потоковая загрузка архивов DirectML и TensorRT с прогрессом через `reqwest`.
@@ -710,7 +787,7 @@ L-MPV/
   - Трансляция событий `upscale-download-progress` в UI на каждом этапе (0% -> 90% скачивание, 91% -> 99% распаковка, 100% готовность).
   - Полная очистка временных архивов и безопасное удаление компонентов по запросу пользователя.
 - **`engine_builder.rs` (Сборка Движков TensorRT, Автоконвертация FP16 и Мониторинг):**
-  - Нативная фоновая компиляция оптимизированных `.engine` файлов под 1080p через `aji_harness.exe` (нативный утилитарный харнесс mpv-AnimeJaNai с передачей `--slot` и конфигурационного файла) и резервный `trtexec.exe`.
+  - Нативная фоновая компиляция оптимизированных `.engine` файлов под 1080p через прямой вызов `trtexec.exe` (`run_trtexec_build` со строгим `--optShapes=input:1x3x1080x1920`).
   - Модуль автоматической проверки и конвертации графа ONNX в FP16 (`ensure_onnx_model_fp16`): устраняет различие форматов (FP32 в FP16) перед компиляцией, предотвращая артефакты «радужного шума» на моделях V1 и V3.
   - Согласование архитектурных суффиксов имени движка (`sm12` для Blackwell, `sm8` для Ada/Ampere, `sm7` для Turing) в полном соответствии с токеном `libaji:gpu_token()`.
   - Очистка битых `.cache` и `.log` файлов перед сборкой для исключения коллизий аллокатора CUDA.
@@ -719,11 +796,11 @@ L-MPV/
 <details>
 <summary>Поток апскейлинга и диагностика неисправностей</summary>
 
-1. **Выбор и хранение.** `UpscalingSettingsSection.tsx` выбирает backend DirectML/TensorRT, режим и модель. `config.rs::scan_onnx_models_internal` читает ONNX из `models/onnx/`; первые девять моделей получают слоты1–9, остальные —0. Имя файла устойчивее слота при перестановке. `favoriteModel.ts` и `uiSettingsSync.ts` сохраняют избранную модель в `ui.favorite_upscale_model` переносимого `config/settings.json`.
+1. **Выбор и хранение.** `UpscalingSettingsSection.tsx` выбирает backend DirectML/TensorRT, режим и модель. `config.rs::scan_onnx_models_internal` читает ONNX из `models/onnx/`; первые девять моделей получают слоты1–9, остальные —0. Имя файла устойчивее слота при перестановке. `favoriteModel.ts` и `settingsSync.ts` сохраняют избранную модель в `ui.favorite_upscale_model` переносимого `config/settings.json`.
 2. **Применение.** IPC `apply_upscale_settings` и `switch_upscale_network_hotkey` вызывают `upscale/controller.rs`. Он проверяет наличие runtime, подготавливает окружение и записывает конфигурацию через `write_upscale_conf`. `MpvManager::set_hwdec_for_backend` выбирает nvdec для TensorRT и d3d11va для DirectML. Это декодер видео, не сам нейросетевой inference backend. `useAutoUpscale.ts` восстанавливает AI при открытии файла; при отказе совместимости показывает локализованное OSD и отключает сохранённый режим AI, сохраняя выбранные бэкенд/модель. Ответы для уже закрытого файла или изменённого выбора игнорируются; временный `UPSCALE_BUSY` не сбрасывает предпочтение.
 3. **Цепочка mpv.** `enable_ai_upscale` добавляет именованный фильтр `@aji:animejanai` с путями `lib`, `conf`, `model-dir`, `rife-model-dir`, `trtexec`, `stats`, `slot`. Пути экранируются внутри команды mpv. При смене backend фильтр создаётся заново; иначе выполняется `vf-command aji slot N`. Ошибки добавления/смены слота передаются UI; успешный вызов не гарантирует последующий inference всех кадров. UI сохраняет активную модель после успешного ответа. На паузе `force_frame_refresh` выполняет относительный точный seek0 без изменения позиции.
 4. **TensorRT.** `engine_builder.rs` запускает отдельную компиляцию, читает лог и отправляет прогресс. VramGuard временно освобождает AI-фильтр и восстанавливает его после сборки. Готовый engine привязан к модели, разрешению/параметрам сборки, версии TensorRT и GPU/SM; наличие произвольного старого `.engine` не означает совместимость. Кнопки сборки/пересборки не меняют горячие клавиши.
-5. **Переключение.** Выключение по умолчанию — `Shift+Backquote` (клавиша под Esc, Ё в русской раскладке); модели1–9 — `Shift+1..9`, избранная — `U`. Миграция в `hotkeyUtils.ts::migrateUpscaleHotkeys` меняет только точные старые стандартные назначения. Версия профиля `ui.hotkeys_schema_version=3` переносится с настройками; локальный ключ `l-mpv-hotkeys-schema` не позволяет повторно мигрировать новые пользовательские назначения. Кастомные комбинации и пустые списки остаются; занятые ими клавиши не отбираются. Для старого явно сохранённого назначения, совпадающего со стандартным, происхождение определить нельзя: оно считается стандартным. Редактирование — в общих настройках хоткеев, не в карточке модели.
+5. **Переключение.** Выключение по умолчанию — `Shift+Backquote` (клавиша под Esc, Ё в русской раскладке); модели1–9 — `Shift+1..9`, избранная — `U`, OSD-статус — `Ctrl+J`. Миграция в `hotkeyUtils.ts::migrateUpscaleHotkeys` меняет только точные старые стандартные назначения. Версия профиля `ui.hotkeys_schema_version=4` переносится с настройками; локальный ключ `l-mpv-hotkeys-schema` не позволяет повторно мигрировать новые пользовательские назначения. Кастомные комбинации и пустые списки остаются; занятые ими клавиши не отбираются. Для старого явно сохранённого назначения, совпадающего со стандартным, происхождение определить нельзя: оно считается стандартным. Редактирование — в общих настройках хоткеев, не в карточке модели.
 6. **Что проверять при поломке.** Сначала `get_upscale_status`: установлен ли выбранный backend и aji. Затем фактическую цепочку `vf`, ошибку IPC и `logs/mpv.log` (категории vf/animejanai/aji), конфигурацию `config/upscale.conf`, существование ONNX и соответствие слота. Runtime `aji.dll` и libmpv должны быть совместимы по ABI с комплектами зависимостей проекта. Для TensorRT проверить лог компиляции, GPU/SM и версию кэша; несовместимый engine пересобрать штатной кнопкой.
 7. **Как отличать состояния.** `logs/current_vf_ai.log` передаётся фильтру как stats; старые stats удаляются перед новым включением. Включённый режим в UI, наличие фильтра и фактическая обработка кадров — разные проверки. При отсутствии свежей статистики нельзя объявлять inference рабочим только по OSD. `disable_ai_upscale` пытается slot0, удалить фильтр и вернуть auto-safe hwdec; сейчас внутренние ошибки этих операций подавляются, поэтому одного Ok недостаточно для проверки выключения.
 8. **Безопасное исправление.** Воспроизвести отдельно DirectML/TensorRT, включение, выключение, смену модели, паузу и возврат после компиляции. Не подменять backend декодером, не удалять все engines без проверки их совместимости, не сохранять успешное состояние до ответа mpv. Проверки миграции — `scripts/check-upscale-hotkeys.cjs`, избранного — `scripts/check-favorite-model.cjs`; они не заменяют аппаратную проверку модели.
@@ -741,10 +818,11 @@ L-MPV/
 <summary><strong>3.3. <code>ambient.rs</code> (Подсветка полос / Ambient Light)</strong></summary>
 
 - Управляет аппаратным шейдерным размытием областей letterbox/pillarbox (соотношения сторон 21:9, 4:3, нестандартные форматы, полноэкранный режим).
-- Режимы работы:
+- Режимы работы (переключаются по кругу `Off → Blur → Ambilight → Off`):
   - **`Off`**: классические черные полосы (`border-background=color`, `background-color=#000000`).
-  - **`Blur`**: аппаратный шейдерный GPU Blur видеокадра в пустых областях без нагрузки на процессор (`border-background=blur`, `background-blur-radius=5..150`, значение по умолчанию `100`).
-  - Поддерживаются режимы `Off` и `Blur`. Конфигурации с устаревшим значением `mode: "color"` автоматически нормализуются в `Off` на этапе десериализации.
+  - **`Blur`**: аппаратный шейдерный GPU Blur видеокадра в пустых областях (`border-background=blur`, `background-blur-radius=5..150`, по умолчанию `100`).
+  - **`Ambilight`**: аппаратный GPU Blur в сочетании с адаптивной маской затухания `AmbilightShadowRenderer` на фронтенде (настройка спада `fade`, дебандинга `debanding`, 4 сторон и дополнительного приглушения HDR).
+  - Конфигурации с устаревшим значением `mode: "color"` автоматически нормализуются в `Off` на этапе десериализации (`#[serde(other)]`).
 - Оптимизированный `AmbientController` с in-memory кэшированием состояния, 60fps GPU preview и отложенным сохранением (Debounce 400ms).
 
 </details>
@@ -760,7 +838,7 @@ L-MPV/
 - **Запуск приложения (`startup_runtime.rs`):** плагин `single-instance` регистрируется до `player-runtime`. Повторный запуск передаёт аргументы существующему экземпляру и завершается до создания mpv, ротации логов и проверки шрифтов. Автономный MediaInfo и разрешённые несколько окон сохраняют отдельные экземпляры. Настройки, прочитанные для выбора режима экземпляров, передаются в `MpvManager::new` одним снимком; Blur при привязке окна берётся из уже созданного контроллера. Это снимок инициализации, не постоянный кэш настроек: последующие команды читают актуальный файл.
 - После показа любого окна `schedule_maintenance` один раз планирует необязательную установку встроенных шрифтов, удаление временных файлов старше 24 ч и очистку логов компиляции. Задача ждёт отсутствия фонового открытия и 500 мс допуска I/O; если допуск не появился за 60 с, обслуживание пропускается. Ротация текущих `mpv.log`/`error.log` остаётся до открытия логов mpv, в `prepare_session_logs`. Явный запрос списка/данных шрифтов обеспечивает установку сразу; мьютекс защищает её от конкурирующей фоновой распаковки.
 - **Загрузка интерфейса:** `main.tsx` применяет общую тему, затем через `React.lazy`/`Suspense` загружает `PlayerRoot` либо `StandaloneMediaInfoWindow`. `PlayerStateProvider` и `LanguageProvider` основного плеера находятся в `PlayerRoot`; автономное окно их не монтирует. Ошибки загрузки попадают в общий ErrorBoundary. В конфигурации Tauri у `mediainfo` стоит `create:false`: обычный запуск не создаёт второй WebView. Первый запрос строит окно через `WebviewWindowBuilder::from_config`; async-команды открытия/переключения сериализованы, чтобы создание не блокировало UI Windows. Закрытие сохраняет окно скрытым для повторного использования.
-- Регистрирует все **177 IPC-команд** в `tauri::Builder`.
+- Регистрирует все **181 IPC-команд** в `tauri::Builder`.
 
 </details>
 
@@ -793,7 +871,7 @@ L-MPV/
   - Возобновление выполняется строго бэкендом на этапе старта (`history.rs::apply_resume_start` в `open_file`/`playlist_next`/`playlist_prev`/`play_playlist_item`); фронтенд повторного seek не производит.
   - Синхронизация звука и видео: при инициализации заданы `initial-audio-sync=yes` и `video-sync=audio`; `hr-seek-framedrop=yes`. Конкретный результат зависит от декодера, фильтров и источника.
 - **Хранилище истории (`config/history.json`):**
-  - **Лимит ёмкости:** ограничено **300 файлами** (при превышении 300 элементов старейшие записи удаляются по timestamp LRU).
+  - **Лимит ёмкости:** ограничено **1000 файлами** (`MAX_HISTORY_ENTRIES = 1000`; при превышении старейшие записи удаляются по timestamp/subsec_nanos).
   - **Защита от потери и перезаписи:**
     - При закрытии главного окна или переключении трека текущая позиция надёжно сохраняется (включая ситуации закрытия на таймкоде меньше предыдущего сохранённого значения).
     - Защита от стирания при мгновенном закрытии: если текущая позиция `< 3.0` сек (файл только открылся), а в истории уже есть валидная позиция `>= 5.0` сек, старая запись сохраняется.
@@ -822,7 +900,7 @@ L-MPV/
     - Потоково будит ожидающий IPC-запрос через `tokio::sync::Notify` (с предварительным `Notified::enable()` до проверки кэша для защиты от потери сигнала) сразу по готовности целевой полусекунды, параллельно кэшируя окно на 75 с вперёд в оперативной памяти (лимит `MAX_CACHED_BINS = 262_144`). При приближении к границе кэша (`< 15` с) запускает фоновую докачку следующего окна.
     - Цикл чтения `stdout` защищён `tokio::select!` с сигналом отмены `cancel_notify` и принудительным завершением процесса `child.kill().await` + `child.wait().await` при смене поколения запроса или вызове `shutdown()` на закрытии окна плеера.
   - `types.rs`: контракт `HeatmapDataResponse` и перечисление `HeatmapMetricsData` с вариантами `audio` и `video_bitrate`, нормализованными `visual_bins`, таймингами и идентификатором поколения запроса.
-  - `cache.rs`: раздельный кэш в `data/cache/waveforms/audio/` и `data/cache/waveforms/video_bitrate/`; BLAKE3-ключ учитывает путь, размер, время изменения, режим, выбранную/внешнюю дорожку и подсказку длительности с точностью до 0,1 с. Версии алгоритмов — `v9-audio-detail` и `v8-video-duration`. Аудиопрофили с прежней детализацией пересчитываются один раз; совместимый плоский видеокэш переносится в подпапку при первом обращении. Для каждого источника действует отдельный лимит 200 файлов / 50 МиБ. Очистка удаляет профили и временные файлы из обеих подпапок и прежнего корня, сохраняя папки. При чтении проверяются идентичность источника, конечность значений, шаг и согласованность массивов. Это хэш метаданных, а не всего содержимого файла. Запись через временный файл учитывает актуальность поколения запроса.
+  - `cache.rs`: раздельный кэш в `data/cache/waveforms/audio/` и `data/cache/waveforms/video_bitrate/`; BLAKE3-ключ учитывает путь, размер, время изменения, режим, выбранную/внешнюю дорожку и подсказку длительности с точностью до 0,1 с. Версии алгоритмов — `v9-audio-detail` и `v8-video-duration`. Аудиопрофили с прежней детализацией пересчитываются один раз; совместимый плоский видеокэш переносится в подпапку при первом обращении. Для каждого источника действует отдельный лимит 500 файлов / 150 МиБ. Очистка удаляет профили и временные файлы из обеих подпапок и прежнего корня, сохраняя папки. При чтении проверяются идентичность источника, конечность значений, шаг и согласованность массивов. Это хэш метаданных, а не всего содержимого файла. Запись через временный файл учитывает актуальность поколения запроса.
   - `manager.rs`: `HeatmapTaskManager` управляет активными задачами, поколениями запросов и дочерними процессами FFmpeg; отмена и смена файла учитываются при применении результата. Смена поколения и извлечение прежнего процесса выполняются под одной блокировкой: устаревшая отмена не может завершить более новый процесс.
   - **Приоритет чтения:** новый полный анализ ждёт завершения автоматического подключения дорожек/плейлиста и 500 мс устойчивого допуска `background_io`. Нативный парсер проверяет допуск перед пакетами, FFmpeg — перед запуском и чтением stdout. При seek или нехватке буфера чтение приостанавливается, отмена поколения продолжает работать каждые 100 мс; async-ожидания не занимают рабочий поток. Для FFmpeg это противодавление через ограниченный pipe, а не мгновенная приостановка процесса: возможна дочитка во внутренние буферы. Готовый дисковый профиль возвращается без ожидания полного анализа. Штатный probe mpv и FFmpeg не сокращается ради старта; в аудиоанализе не задаётся собственный уменьшенный `probesize`.
   - `audio.rs`: FFmpeg декодирует выбранную встроенную/внешнюю дорожку в PCM `s16le`, 48 кГц, стерео. Rust-накопитель вычисляет RMS/Peak dBFS для 2048 интервалов независимо от ширины окна.
@@ -901,7 +979,7 @@ L-MPV/
 <summary><strong>4. Полный Реестр IPC-Команд Rust</strong></summary>
 
 
-В бэкенде зарегистрированы **159 IPC-команд** (сверено с `generate_handler!` в `lib.rs`):
+В бэкенде зарегистрирована **181 IPC-команда** (сверено с `generate_handler!` в `lib.rs`):
 
 | Категория | IPC Команда | Параметры Rust | Возвращает | Описание |
 | :--- | :--- | :--- | :--- | :--- |
@@ -915,9 +993,10 @@ L-MPV/
 |  | `download_inference_engine` | `engine: String` | `Result<String, String>` | Асинхронная потоковая загрузка и распаковка DirectML / TensorRT 11 |
 |  | `delete_inference_engine` | `backend: String` | `Result<String, String>` | Удаление библиотек выбранного бэкенда из каталога `inference/` |
 |  | `switch_upscale_network_hotkey` | `slot: u32, backend: Option<String>` | `Result<(), String>` | Выбор слота модели; клавиши по умолчанию Shift+1..9, выключение — Shift+Backquote. |
-|  | `precompile_model_engine_1080p` | `slot: u32, filename: String` | `Result<String, String>` | Предкомпиляция TensorRT под 1080p через aji_harness.exe и предусмотренный резервный путь trtexec. |
+|  | `precompile_model_engine_1080p` | `slot: u32, filename: String` | `Result<String, String>` | Предкомпиляция TensorRT под `1080p` напрямую через `trtexec.exe` (`--optShapes=input:1x3x1080x1920`). |
 |  | `save_models_order` | `order: Vec<String>` | `Result<(), String>` | Сохранение порядка моделей (DnD) в `config/models_order.json` |
 | **Воспроизведение и Плейлист** | `open_file` | `path: String` | `Result<(), String>` | Загрузка файла в плеер + авто-создание плейлиста из папки |
+|  | `startup_pending` | — | `Result<bool, String>` | Проверка удержания стартовой паузы до готовности первого кадра |
 |  | `complete_startup_playback` | — (`AppHandle` и `State<PlayerState>` внедряет Tauri) | `Result<bool, String>` | Завершение стартовой паузы: `true` — удержание снято или отсутствует; `false` — ожидается видимый интерфейс и готовность текущего файла |
 |  | `toggle_pause` | — | `Result<(), String>` | Переключение паузы (`cycle pause`) |
 |  | `set_pause` | `paused: bool` | `Result<(), String>` | Явная установка паузы (`yes` / `no`) |
@@ -926,6 +1005,10 @@ L-MPV/
 |  | `seek_preview` | `seconds: f64, exact: Option<bool>` | `Result<(), String>` | Лёгкое live-позиционирование по ключевым кадрам (`absolute+keyframes`) во время скраббинга по таймлайну без перегрузки D3D11VA декодера |
 |  | `get_timeline_thumbnail` | `path: String, seconds: f64, exact: bool, request_id: String, video_track: Option<i64>, refresh: Option<bool>, width: Option<u32>` | `Result<tauri::ipc::Response, String>` | JPEG в бинарном ответе (`ArrayBuffer` в JS) для текущего локального видео; проверяет путь и выбранную дорожку; refresh=true обходит память и удаляет текущую запись дискового кеша для однократного восстановления после ошибки изображения; получает кадры через приватный контекст libmpv в том же процессе; при недоступности использует FFmpeg. |
 |  | `cancel_timeline_thumbnail` | `request_id: String` | `()` | Отмена только соответствующего запроса; поздняя отмена не завершает новый запрос. |
+|  | `prewarm_timeline_thumbnail` | `path: String, video_track: Option<i64>, width: Option<u32>` | `()` | Предварительный прогрев изолированного декодера `PreviewCore` при наведении на панель управления |
+|  | `start_timeline_storyboard` | `path: String, duration: f64, video_track: Option<i64>, width: Option<u32>` | `Result<StoryboardSnapshot, String>` | Запуск фоновой генерации раскадровки `.lmsb` по всей длине видео |
+|  | `stop_timeline_storyboard` | — | `()` | Остановка фоновой генерации раскадровки |
+|  | `get_timeline_storyboard` | `path: String, video_track: Option<i64>, width: Option<u32>, focus_seconds: Option<f64>` | `Option<StoryboardSnapshot>` | Чтение готовых тайлов раскадровки с приоритетом вокруг `focus_seconds` |
 |  | `get_chapter_thumbnail` | `path: String, seconds: f64, session_id: String, video_track: Option<i64>, width: Option<u32>` | `Result<tauri::ipc::Response, String>` | Точный первый кадр (`exact=true`) на таймкоде главы в формате JPEG с сохранением в память и дисковый кеш; уступает живому наведению на таймлайн и разделяет токен отмены в рамках `session_id`. |
 |  | `cancel_chapter_thumbnails` | `session_id: Option<String>` | `()` | Отмена текущей сессии загрузки минипревью глав при закрытии окна или смене источника. |
 |  | `frame_step` | — | `Result<(), String>` | Шаг на 1 кадр вперед |
@@ -977,10 +1060,14 @@ L-MPV/
 |  | `get_video_zoom` | — | `Result<f64, String>` | Получение текущего коэффициента зума |
 |  | `get_video_dimensions` | — | `Result<(i64, i64), String>` | Получение реальных размеров видео (ширина, высота, aspect) |
 |  | `toggle_fullscreen` | — | `Result<bool, String>` | Нативное безопасное переключение полноэкранного режима |
-| **Скриншоты и Буфер** | `take_screenshot` | — | `Result<(), String>` | Сохранение текущего кадра без OSD (`screenshot video`), PNG с именем видео и первым свободным номером (`%F-%#04n`) |
-|  | `copy_frame_to_clipboard` | — | `Result<(), String>` | Копирование текущего кадра в буфер обмена Windows |
+| **Скриншоты и Буфер** | `take_screenshot` | — | `Result<(), String>` | Сохранение текущего кадра без OSD; флаг выбирается по настройке `screenshot_subtitles`: `screenshot video` либо `screenshot subtitles`, PNG с именем видео и первым свободным номером (`%F-%#04n`) |
+|  | `copy_frame_to_clipboard` | — | `Result<(), String>` | Копирование текущего кадра в буфер обмена Windows; флаг выбирается по настройке `screenshot_subtitles` |
 |  | `get_screenshot_dir` | — | `Result<String, String>` | Чтение текущей директории для скриншотов |
 |  | `set_screenshot_dir` | `path: String` | `Result<(), String>` | Изменение пути скриншотов с записью в `settings.json` |
+|  | `take_screenshot_with_subtitles` | — | `Result<(), String>` | Сохранение кадра с вжиганием субтитров (`screenshot subtitles`) независимо от настройки |
+|  | `copy_frame_to_clipboard_with_subtitles` | — | `Result<(), String>` | Копирование кадра с субтитрами в буфер обмена независимо от настройки |
+|  | `get_screenshot_subtitles` | — | `Result<bool, String>` | Чтение флага `screenshot_subtitles` из `settings.json` |
+|  | `set_screenshot_subtitles_setting` | `enabled: bool` | `Result<(), String>` | Запись флага `screenshot_subtitles` в `settings.json` |
 | **Экземпляры Приложения** | `get_multi_instance` | — | `Result<bool, String>` | Проверка разрешения одновременного запуска нескольких окон |
 |  | `set_multi_instance` | `allow: bool` | `Result<(), String>` | Включение/выключение режима нескольких экземпляров |
 | **Главы** | `get_chapters` | — | `Result<Vec<ChapterInfo>, String>` | Получение списка всех глав текущего медиафайла |
@@ -1015,14 +1102,19 @@ L-MPV/
 |  | `clear_app_cache` | `category: Option<CacheCategory>` | `Result<Vec<Usage>, String>` | Очищает выбранную категорию (без category — все), возвращает остаток; отменяет анализ или извлечение кадров только при очистке соответствующего кеша. Занятые файлы выбранных категорий повторно очищаются при запуске. |
 |  | `get_system_diagnostics` | — | `Result<SystemDiagnosticsInfo, String>` | Сбор комплексной диагностики системы (L-MPV, libmpv с vf_animejanai, FFmpeg, MediaInfo, установленные движки ИИ, GPU и VRAM, интеграция с Windows) |
 |  | `update_taskbar_progress` | `progress: f64, paused: bool` | `Result<(), String>` | Отображение прогресса видео на иконке панели задач Windows |
-| **Подсветка полос (Ambient Light)** | `get_ambient_settings` | — | `Result<AmbientSettings, String>` | Получение режима Off/Blur и радиуса размытия полос. |
+| **Подсветка полос (Ambient Light)** | `get_ambient_settings` | — | `Result<AmbientSettings, String>` | Получение режима (`Off`/`Blur`/`Ambilight`) и параметров размытия/затухания полос. |
 |  | `apply_ambient_preview` | `settings: AmbientSettings` | `Result<(), String>` | Предпросмотр параметров подсветки полос без записи на диск; частота обновления зависит от UI и рендерера. |
 |  | `set_ambient_settings` | `settings: AmbientSettings` | `Result<(), String>` | Применение и сохранение настроек подсветки черных полос |
-|  | `toggle_ambient_mode` | — | `Result<AmbientSettings, String>` | Переключение Off ↔ Blur; устаревший Color не является текущим режимом. |
+|  | `toggle_ambient_mode` | — | `Result<AmbientSettings, String>` | Переключение по кругу `Off → Blur → Ambilight → Off`; устаревший `Color` нормализуется в `Off`. |
+|  | `get_ambient_layout` | — | `Result<AmbientLayoutInfo, String>` | Получение вычисленной геометрии полей леттербоксинга/пилларбоксинга вокруг видео |
+|  | `sync_ambient_bars` | — | `Result<AmbientSettings, String>` | Принудительная синхронизация режима `border-background` в mpv с текущими отступами |
 | **Автообновление (In-App)** | `check_launch_and_update` | — | `Result<Option<UpdateInfo>, String>` | Фоновая проверка обновлений на GitHub |
 |  | `check_for_updates` | — | `Result<UpdateInfo, String>` | Ручная проверка релизов на GitHub с получением списка изменений |
 |  | `get_available_releases` | — | `Result<Vec<UpdateInfo>, String>` | Получение списка доступных релизов для окна версий и отката |
-|  | `download_and_install_update` | `_download_url: String, _asset_name: String, tag: Option<String>` | `Result<(), String>` | Скачивание бинарников выбранной версии, запуск `update.bat` и автоперезапуск |
+|  | `download_and_stage_update` | `tag: Option<String>` | `Result<String, String>` | Скачивание и BLAKE3-проверка релиза в изолированный staging-каталог без немедленного закрытия плеера |
+|  | `restart_and_apply_update` | — | `Result<(), String>` | Сохранение активного видео в `config/update_resume.json`, запуск `apply.ps1` и перезапуск плеера |
+|  | `get_staged_update_version` | — | `Option<String>` | Чтение версии уже скачанного в фоне и готового к установке обновления |
+|  | `download_and_install_update` | `_download_url: String, _asset_name: String, tag: Option<String>` | `Result<(), String>` | Скачивание бинарников выбранной версии, запуск `apply.ps1` / `update.bat` и автоперезапуск |
 |  | `postpone_update` | — | `Result<(), String>` | Откладывание проверки обновлений на 15 запусков |
 | **Пресеты настроек и Файлы** | `get_settings_presets` | — | `Result<String, String>` | Чтение всех пресетов из индивидуальных файлов `config/presets/*.json` |
 |  | `save_settings_presets` | `presets_json: String` | `Result<(), String>` | Сохранение пресетов в отдельные файлы `config/presets/<имя>.json` |
@@ -1031,6 +1123,7 @@ L-MPV/
 |  | `rename_preset_file` | `old_name: String, new_name: String` | `Result<String, String>` | Переименование файла пресета в папке `config/presets/` |
 |  | `open_presets_folder` | — | `Result<(), String>` | Открытие портативной директории `config/presets/` в Проводнике |
 |  | `write_text_file` | `path: String, content: String` | `Result<(), String>` | Запись файла по произвольному пути диалога сохранения |
+|  | `write_binary_file` | `path: String, contents: Vec<u8>` | `Result<(), String>` | Запись бинарного файла (экспорт PNG-постера аналитики через нативный диалог сохранения) |
 |  | `read_text_file` | `path: String` | `Result<String, String>` | Чтение файла по произвольному пути диалога выбора файла |
 | **Контекстное меню (ПКМ)** | `get_context_menu_layout` | — | `Result<String, String>` | Чтение пользовательской раскладки контекстного меню из портативного файла `config/context_menu.json` |
 |  | `save_context_menu_layout` | `layout_json: String` | `Result<(), String>` | Сохранение пользовательской раскладки пунктов и разделителей меню в `config/context_menu.json` |
@@ -1071,6 +1164,9 @@ L-MPV/
 |  | `get_custom_fonts` | — | `Result<Vec<CustomFontItem>, String>` | Список пользовательских шрифтов с настоящими типографическими именами |
 |  | `load_font_data` | `file_name: String` | `Result<String, String>` | Чтение бинарных данных шрифта (base64) для FontFace API |
 | **Статистика рендеринга и системы** | `get_rendering_and_system_stats` | — | `Result<RenderingAndSystemStats, String>` | Показатели CPU/RAM/VRAM, декодера, цвета, дисплея и синхронизации для вкладки «Рендеринг». |
+| **Локальная аналитика** | `get_analytics_summary` | `days: Option<u32>` | `AnalyticsSummary` | Агрегированная сводка локальной статистики за 7–90 дней (KPI, ряд по дням, 24 ч, разрешения, кодеки, форматы, топ медиа) |
+|  | `set_analytics_enabled` | `enabled: bool` | `Result<(), String>` | Включение или постановка на паузу локального сбора аналитики с сохранением в `config/analytics.json` |
+|  | `reset_analytics` | — | `Result<(), String>` | Сброс накопленной статистики аналитики с сохранением флага `enabled` |
 | **Liquid Glass (Шейдерное стекло)** | `configure_liquid_glass` | `options: Option<Value>` | `Result<Value, String>` | Конфигурация шейдера mpv: слоты окон `mzg_*`, сила размытия, преломление, дисперсия, оттенок, возврат `videoBounds` и статуса поддержки |
 
 Параметры сверены с Rust-сигнатурами; внедряемые Tauri `State` и `AppHandle` не передаются из JavaScript и в таблице опущены. В `invoke` имена аргументов по умолчанию записываются в camelCase; поля с ведущим `_` сохраняют имя сигнатуры и могут не использоваться обработчиком. Реестр регистрации — `src-tauri/src/lib.rs`.
@@ -1162,8 +1258,8 @@ L-MPV/
       3. Библиотека `Microsoft.AI.DirectML` (`DirectML.dll`).
     - **TensorRT:**
       1. Базовые библиотеки моста `aji-windows-x64.zip` (`aji.dll`, `aji_trt.dll`).
-      2. Базовый рантайм NVIDIA TensorRT 11 (`component-trt-runtime.7z`: `nvinfer_11.dll`, `cudart64_13.dll`, `trtexec.exe`, `nvonnxparser_11.dll`).
-      3. Архитектурный модуль билдера `component-trt-{sm}.7z`, точно соответствующий установленному видеоадаптеру (с автоматическим переключением на `component-trt-ptx.7z` в случае отсутствия нативного пакета).
+      2. Базовый рантайм NVIDIA TensorRT 11 (`component-trt-runtime.7z`: `nvinfer_11.dll`, `nvinfer_plugin_11.dll`, `cudart64_13.dll`, `trtexec.exe`, `nvonnxparser_11.dll`, плюс `l-mpv_convert_fp16.zip` → `l-mpv_convert_fp16.exe`).
+      3. Архитектурный модуль билдера `component-trt-{sm}.7z`, точно соответствующий установленному видеоадаптеру (с автоматическим переключением на `component-trt-ptx.7z` в случае отсутствия нативного пакета), либо локальный дельта-перенос ядра `can_reuse_trt_core`.
       4. Бесшумная распаковка архивов через встроенную в Windows утилиту `tar.exe` (`bsdtar`) в отдельном пуле `tokio::task::spawn_blocking` без появления консольных окон.
   - Перед скачиванием проверяется опубликованный `inference-v1/dependency-sources.json` (AnimeJaNai, aji, TensorRT и источник libmpv) на соответствие встроенным пинам. Несовпадение не допускает резервной загрузки непроверенного моста aji. Установка идёт в новую временную папку `inference/.install-*`: отсутствие обязательных файлов и ошибки распаковки/копирования не считаются успехом. Повторное использование установленных компонентов TensorRT допускается только после проверки существующей записи происхождения, до её инвалидирования. После проверки файлы переносятся в рабочую папку; устаревшие TensorRT-билдеры и перекрывающие DLL рядом с EXE архивируются в `inference/_stale/`. Запись совместимости создаётся только после завершения установки; неудачная установка не становится готовой. Пересборка моделей запускается отдельно пользователем.
   - Интерактивная шкала прогресса: точное отображение процентов и скачанных мегабайт, аккуратный статус «Распаковка архива...» без скачков верстки и фиксация 100% готовности с зеленой индикацией в течение 3 секунд перед скрытием.
@@ -1171,9 +1267,9 @@ L-MPV/
 - **Предварительная компиляция TensorRT под 1080p (.engine):**
   - Прямой вызов официального компилятора `trtexec.exe` с параметрами: `--onnx=... --saveEngine=... --builderOptimizationLevel=5 --optShapes=input:1x3x1080x1920 --skipInference --memPoolSize=workspace:<size> --timingCacheFile=...`.
   - **Безопасное управление рабочей памятью VRAM (`--memPoolSize=workspace`):**
-    - Адаптивный расчет размера пула памяти на основе `gpu.vram_bytes`: для видеокарт с объемом $\le$ 8 ГБ (RTX 4060, 3070, 3060, 2060) задается жесткий лимит `2048M`, отсекающий экстремальные тактики; для карт 12 ГБ — `3072M`; для карт 16+ ГБ — `4096M`.
+    - Адаптивный расчёт размера пула на основе `gpu.vram_bytes`: `≤ 6.5 ГБ` → `1024M` (fallback `768M`), `≤ 8.5 ГБ` → `2048M` (fallback `1024M`), `≤ 12.5 ГБ` → `3072M` (fallback `1536M`), `> 12.5 ГБ` → `4096M` (fallback `2048M`).
   - **Двухэтапная компиляция и интеллектуальный OOM Fallback:**
-    - При обнаружении сбоя по нехватке памяти (`cudaError 2: out of memory`, `could not be allocated`) система автоматически очищает поврежденные кэши и выполняет повторную компиляцию с безопасным профилем: `--builderOptimizationLevel=3` и `--memPoolSize=workspace:1024M`.
+    - При обнаружении сбоя по нехватке памяти (`cudaError 2: out of memory`, `could not be allocated`) система автоматически очищает поврежденные кэши и выполняет повторную компиляцию с безопасным профилем: `--builderOptimizationLevel=3` и соответствующим уменьшенным `fallback_workspace_pool` (`768M`–`2048M`).
     - Имя движка сохраняется строго в эталонном формате `aji-{crc}.780037328.trt-...engine`, согласованном с загрузчиком `aji_trt.dll`; дополнительно проверяется контекст комплекта, модели и GPU.
   - **Автоматическая разгрузка VRAM и ресурсов GPU (`VramGuard`):**
     - Перед сборкой код временно приостанавливает воспроизведение и при необходимости отключает AI-фильтр. RAII-страж выполняет восстановление состояния при завершении операции. Объём освобождаемой видеопамяти зависит от модели и оборудования и не фиксируется как универсальный диапазон.
@@ -1204,10 +1300,9 @@ L-MPV/
     1. Имена дистрибутивных архивов на GitHub: `component-trt-sm120.7z` (Blackwell / RTX 50xx), `component-trt-sm89.7z` (Ada Lovelace / RTX 40xx), `component-trt-sm86.7z` (Ampere / RTX 30xx), `component-trt-sm75.7z` (Turing / RTX 20xx). Попытки запроса архивов с усеченным именем (например, `sm12.7z` или `sm8.7z`) приводили к ошибке HTTP 404 и откату на универсальный PTX-компилятор, падавший на чипах Blackwell.
     2. Имена скомпилированных файлов `.engine` внутри `libaji`: токен генерации имени в `aji_trt.cpp:gpu_token()` использует только старшую цифру мажорной версии Compute Capability (`prop.major`): `-sm12` для Blackwell (12.0), `-sm8` для Ada/Ampere (8.x), `-sm7` для Turing (7.x).
   - *Реализация:* В `hardware.rs` внедрен прямой опрос `nvidia-smi --query-gpu=compute_cap`, возвращающий точный CC (например, `12.0` -> `sm120`). Загрузчик `downloader.rs` скачивает полноценный архив `component-trt-sm120.7z`, а модуль `engine_builder.rs` формирует суффикс `-sm12`, обеспечивая 100% совпадение имени файла с поисковым токеном `libaji` и предотвращая холостые сбои компиляции.
-- **Нативная компиляция через `aji_harness.exe` и Безопасная Работа с Логами:**
-  - Предварительная компиляция вызывает нативный харнесс `aji_harness.exe` с передачей аргументов `--slot <слот>` и пути к `upscale.conf`.
-  - Харнесс автоматически выставляет хэш конфигурации оптимизации (например, `780037328`), генерирует динамические профили `dyn-HW` и собирает файл с эталонными параметрами для `aji_trt.dll`.
-  - Устранена коллизия дескрипторов файлов логов: `aji_harness.exe` самостоятельно ведет запись в `*.log`; процесс в Rust запускается с независимыми потоками ввода-вывода, а модуль мониторинга асинхронно считывает файл журнала, исключая перезапись логов пустыми байтами при завершении процесса.
+- **Прямая компиляция через `trtexec.exe` и Безопасная Работа с Логами:**
+  - Предварительная компиляция запускает `trtexec.exe` напрямую (`run_trtexec_build`) с передачей ONNX-пути, целевого `.engine`, `--optShapes=input:1x3x1080x1920`, `--timingCacheFile` и таймаутом `15` минут под управлением Windows Job Object (`process_job.rs`).
+  - Разделение дескрипторов логов: вывод `trtexec.exe` направляется в `logs/compile_<engine>.log`, а модуль мониторинга асинхронно опрашивает файл журнала каждые `250 мс`, удаляя лог при успешной сборке.
 - **Универсальная библиотека ONNX моделей (`models/onnx/`):**
    - Пользователь может добавлять `.onnx` в `models/onnx/`; поддержка операций, структуры входов и форматов данных проверяется конкретным бэкендом.
   - Кнопка **«Папка моделей»** открывает директорию в Проводнике Windows.
@@ -1217,7 +1312,7 @@ L-MPV/
 - **Горячие клавиши переключения видов нейросетей на лету (до 9 моделей):**
   - `Shift+Backquote` — выключить апскейлинг (физическая клавиша под Esc, Ё в русской раскладке).
   - `Shift+1` .. `Shift+9` — Включить апскейл и выбрать Нейросеть #1 .. #9 (поддерживается до 9 моделей в библиотеке).
-  - `U` — Включить/выключить апскейл избранной моделью. `favoriteModel.ts` хранит имя файла; `uiSettingsSync.ts` переносит его в `ui.favorite_upscale_model` файла `config/settings.json` и восстанавливает при загрузке. При определении активной модели имя файла имеет приоритет над номером слота, который может измениться при перестановке. Если выбор отсутствует или файл удалён, выводится OSD без включения другой модели.
+  - `U` — Включить/выключить апскейл избранной моделью. `favoriteModel.ts` хранит имя файла; `settingsSync.ts` переносит его в `ui.favorite_upscale_model` файла `config/settings.json` и восстанавливает при загрузке. При определении активной модели имя файла имеет приоритет над номером слота, который может измениться при перестановке. Если выбор отсутствует или файл удалён, выводится OSD без включения другой модели.
   - вывод OSD-уведомления с реальным названием активированной модели.
   - Принудительная перерисовка кадра на паузе при переключении или включении апскейлинга.
 - **Интерактивное изменение порядка моделей мышкой (`@dnd-kit/sortable`):**
@@ -1268,8 +1363,8 @@ L-MPV/
 <summary><strong>5.4. Аппаратная Подсветка Полос (Ambient Light / GPU Blur)</strong></summary>
 
 - Устранение черных полос при несоответствии пропорций экрана и видео.
-- 2 режима: `Off` (классические черные полосы) и `Blur` (аппаратное GPU шейдерное размытие кадра в пустых областях на базе шейдеров `libplacebo` без нагрузки на процессор с плавной регулировкой радиуса от 5 до 150 px).
-- Быстрое переключение по горячей клавише `B` (`Off → Blur → Off`).
+- 3 режима: `Off` (классические черные полосы), `Blur` (аппаратное GPU шейдерное размытие кадра в пустых областях на базе `libplacebo` с радиусом 5–150 px) и `AmbiLight` (размытие + программная canvas-маска затухания `AmbilightRenderer.ts` с настройкой спада, дебандинга, сторон и HDR).
+- Быстрое переключение по горячей клавише `B` (`Off → Blur → AmbiLight → Off`).
 - 60fps предпросмотр шейдерных эффектов на GPU с защитой от лишнего дискового ввода-вывода (Debounce сохранения 400 мс).
 
 </details>
@@ -1277,7 +1372,7 @@ L-MPV/
 <details>
 <summary><strong>5.5. Извлечение, Выбор и Экспорт Дорожек (Audio &amp; Subtitles Track Popover / FFmpeg)</strong></summary>
 
-- **Безопасность анализа субтитров:** `commands/subtitle_io.rs` ограничивает чтение внешних файлов и stdout FFmpeg до 8 МиБ, stderr до 64 КиБ; отмена, timeout и переполнение завершают и дожидаются дочернего процесса. Последовательный analysis-gate не запускает устаревшие запросы. Matroska ограничивает каждый распакованный блок 4 МиБ, CodecPrivate 8 МиБ и накопленную полезную нагрузку реплик 32 МиБ/100000 реплик; суммарные метаданные всех TrackEntry ограничены 32 МиБ и 256 дорожками, строки — 64 КиБ; применяются также бюджеты индекса и цепочек ContentEncodings. Превышение возвращает ошибку вместо неограниченного выделения памяти.
+- **Безопасность анализа субтитров:** `commands/subtitle_io.rs` ограничивает чтение внешних файлов и stdout FFmpeg до 16 МиБ (`MAX_SUBTITLE_STDOUT_BYTES`), stderr до 64 КиБ; отмена, timeout и переполнение завершают и дожидаются дочернего процесса. Последовательный analysis-gate не запускает устаревшие запросы. Matroska ограничивает каждый распакованный блок 4 МиБ, CodecPrivate 16 МиБ (`MAX_CODEC_PRIVATE_BYTES`) и накопную полезную нагрузку реплик 32 МиБ/100000 реплик; суммарные метаданные всех TrackEntry ограничены 32 МиБ и 256 дорожками, строки — 64 КиБ; дисковый кэш субтитров (`l_mpv_sub_v4`) хранит до 500 файлов.
 - **Эргономичное всплывающее меню дорожек:**
   - При открытом списке аудио или субтитров левый клик по `.video-area` только закрывает список. Для этого жеста закрытие откладывается с `mousedown` до `click` в capture-фазе, где событие поглощается до обработчика видео; остальные внешние нажатия сохраняют закрытие на `mousedown`. Оба обработчика снимаются при закрытии списка и размонтировании.
   - **Фиксированная ширина окна (320px):** размер всплывающего меню строго зафиксирован (`width: 320px`), что полностью устраняет визуальные рывки и скачки ширины интерфейса при открытии или смене дорожек с короткими/длинными названиями.
@@ -1516,7 +1611,7 @@ L-MPV/
 
 
 - **Эргономичный Редизайн Вкладки «Внешний вид» (AppearanceSettingsTab):**
-  - *Прозрачность интерфейса*: горизонтальная компактная плашка вверху со слайдером от 20% до 100%; фактическая прозрачность панелей настроек задаётся через пару `--ui-opacity` → `--bg-glass`.
+  - *Прозрачность интерфейса*: горизонтальная компактная плашка вверху со слайдером от 10% до 100% (`0.1–1.0`); фактическая прозрачность панелей настроек задаётся через пару `--ui-opacity` → `--bg-glass`.
   - *Сбалансированная адаптивная сетка* (`.ui-ergonomics-grid`: 3 колонки, при ширине контейнера ≤ 480px — одна колонка; переключение через Container Query `settings-shell`):
     1. **Скругление углов**: 4 карточки пресетов (сетка 2x2) + компактный ползунок точной настройки пикселей.
     2. **Масштабирование UI Scale**: 4 карточки (сетка 2x2) + ползунок + кнопка «A» авто-масштаба в заголовке.
@@ -1700,7 +1795,7 @@ L-MPV/
   2. *Авто-переключение на найденную аудиодорожку*: вложенная опция, позволяющая автоматически делать внешнюю дорожку активной при старте воспроизведения.
   3. *Хотлоад дорожек на лету (Drag & Drop)*: прямое перетаскивание аудиофайла или файла субтитров в окно плеера во время воспроизведения подключает его к текущему видео вместо открытия нового файла.
   4. *Названия дорожек на панели управления*: переключатель отображения короткого названия выбранной аудиодорожки и субтитров рядом с иконками на нижней панели плеера (с плавной адаптацией и сокращением ширины при масштабировании окна).
-  5. *Привязка субтитров к интерфейсу*: `App.tsx` измеряет текущую панель в постоянной `.player-controls-wrapper` через `ResizeObserver`; `subtitleUiGeometry.ts` учитывает её высоту, нижний отступ, зазор 12 px и CSS zoom для «Модерн», «Классический» и «Капсула». Вызовы IPC выполняются последовательно, отменённые эффекты не отправляют устаревшие значения. `subtitle_position.rs` вычитает долю занятой высоты из исходного `sub-pos`; при скрытии панели, отсутствии медиа или выключении настройки восстанавливает исходные `sub-pos` и `sub-ass-override`, не меняя `sub-margin-y`. Для ASS с режимом `no` временно включает `yes`, без принудительной подмены шрифтов и цветов. Явно позиционированные события ASS (`\pos`/`\move`) сохраняют авторские координаты и могут пересекаться с UI.
+  5. *Привязка субтитров к интерфейсу*: `App.tsx` измеряет текущую панель в постоянной `.player-controls-wrapper` через `ResizeObserver`; `subtitleUiGeometry.ts` учитывает её высоту, нижний отступ, зазор 12 px и CSS zoom для «Модерн», «Классический» и «Капсула». Вызовы IPC выполняются последовательно, отменённые эффекты не отправляют устаревшие значения. `subtitle_position.rs` вычитает долю занятой высоты из исходного `sub-pos`; при скрытии панели, отсутствии медиа или выключении настройки восстанавливает исходный `sub-pos`, не меняя `sub-margin-y` и не трогая `sub-ass-override` (постоянно `yes` с инициализации — рантайм-переключения роняли бы живые ASS-события, issue #44). Явно позиционированные события ASS (`\pos`/`\move`) сохраняют авторские координаты и могут пересекаться с UI.
   6. *Папка для извлечения дорожек*: выбор директории для экспорта аудио/субтитров в 1 клик (сохранение рядом с видеофайлом либо запрос пути через диалог).
 - **Отклик и синхронизация:**
   Каждое изменение настройки моментально сохраняется в `localStorage` (`l-mpv-show-track-names`, `l-mpv-subtitles-avoid-ui`, `l-mpv-hotload-enabled`, `l-mpv-save-tracks-video-dir`) и рассылает событие `l-mpv-settings-changed`, обеспечивая синхронную реакцию нижней панели управления, всплывающих меню и пресетов.
@@ -2128,20 +2223,17 @@ L-MPV/
   - При отсутствии видеофайла (Welcome-экран) или воспроизведении чистого аудио целевое соотношение удерживается на эталонном 16:9 (1280×720).
   - Полноэкранный режим (F11 / Maximize) и перемещение окна за строку заголовка не затрагиваются, так как Windows не посылает `WM_SIZING` при максимизации или драге.
 ### 5.29. Модульная Подсветка Полос и Кинематографичный AmbiLight
-- **4 независимых режима подсветки (`AmbientMode`):**
+- **3 независимых режима подсветки (`AmbientMode`):**
   - **«Выкл» (`off`):** Классические черные полосы (`background-color: #000000`), нулевая нагрузка на графическую подсистему.
-  - **«Размытие» (`blur`):** Оригинальный нативный фоновый блюр видео MPV (`border-background=blur`, `background-blur-radius=100`). Работает напрямую через движок `vo=gpu-next` с частотой кадров видеопотока (60–144 fps), заполняя всю площадь черных полос.
-  - **«AmbiLight» (`ambilight`):** Продвинутая адаптация алгоритмов эталонного расширения `youtube-ambilight` для создания эффекта рассеянного света кинотеатра:
-    - **Бесшовный Canvas-оверлей (`ambilightShadowRenderer.ts`):** Отказ от разрозненных прямоугольных div-полос в пользу единого виртуального холста 512×512 с аппаратным билинейным сглаживанием браузера.
-    - **256-шаговая степенная кривая спада (Power Easing Curve):** Расчет затухания света по логарифмической функции `Math.pow(p, easing)`, точно компенсирующей особенности восприятия яркости человеческим зрением.
-    - **Эллиптическое скругление углов без эффекта «линейки»:** Двухосевая суперпозиция вертикального и горизонтального градиентов формирует мягкие эллиптические изо-контуры затухания в углах экрана, огибающие видеокадр без резких прямых срезов.
-    - **Клиновидное отсечение сторон (Directional Wedges):** При отключении любого направления (верх, низ, лево, право) строится мягкий диагональный клин отсечения из центра видеокадра, сохраняя плавные переходы.
-    - **Аппаратный дизеринг и устранение бандинга (Debanding Dithering Layer):** Поверх маски накладывается высокочастотная текстура микрошума (`noise-1.png`) с адаптивной прозрачностью (0–4%). Микрошум разрушает границы квантования 8-битного цветового пространства и делает спад градиента в темноту безупречно гладким и аналоговым.
-    - **Идеально чистый видеокадр:** Паразитная внутренняя тень по контуру кадра полностью ликвидирована (`ctx.clearRect`), область воспроизведения видео остаётся 100% прозрачной и кристально четкой.
-  - **«Статичный цвет» (`color`):** Мягкая заливка полос настраиваемым HEX-цветом или текущим акцентом темы оформления с калибровкой яркости и насыщенности.
+  - **«Размытие» (`blur`):** Оригинальный нативный фоновый блюр видео MPV (`border-background=blur`, `background-blur-radius=5..150`, по умолчанию `100`). Работает напрямую через движок `vo=gpu-next`, заполняя всю площадь черных полос.
+  - **«AmbiLight» (`ambilight`):** Сочетает аппаратное размытие MPV и canvas-маску рассеянного затухания на фронтенде (`src/components/player/ambient/`):
+    - **Бесшовный Canvas-оверлей (`AmbilightRenderer.ts`, `falloffMath.ts`):** Единый холст до `960px` (`MAX_MASK_DIMENSION = 960`) с предрасчитанной таблицей спада (`FALLOFF_LUT_SIZE = 2048`).
+    - **Перцептуальная кривая спада:** `smootherstep` + экспоненциальное затухание + перцептуальная гамма (`1/2.2`) и дополнительное приглушение при просмотре HDR (PQ/HLG).
+    - **Клиновидное отсечение сторон и дизеринг:** Независимое управление 4 сторонами (`Top`/`Bottom`/`Left`/`Right`) через `computeDirectionWeight()`, плюс алгоритм дизеринга `IGN` (параметр `debanding`, `0–100%`).
+    - *(Устаревший режим `'color'` удалён: при десериализации приводится к `'off'` via `#[serde(other)]`.)*
 - **Интеграция в экосистему плеера:**
-  - Быстрое переключение по горячим клавишам `Ctrl+A` / `F6` и через контекстное меню ПКМ -> «Подсветка полос».
-  - Ползунок «Сглаживание бандинга (Debanding)» в категории «Внешний вид» Настроек с мгновенным откликом и сохранением в пресеты.
+  - Быстрое переключение по клавише `B` (`Off → Blur → Ambilight → Off`) и через контекстное меню ПКМ -> «Подсветка полос».
+  - Настройки радиуса, спада (`fade`), дебандинга, сторон и HDR доступны в разделе «Внешний вид» (`AmbientSettingsSection.tsx`) с сохранением в пресеты.
 - **Потокобезопасность и хранение состояния:**
   - Соотношение хранится в атомарной переменной `AtomicU64` (биты `f64`), исключая блокировки мьютексов в высокочастотном оконном цикле.
 
@@ -2160,10 +2252,6 @@ L-MPV/
 
 </details>
 
-<details>
-<summary><strong>5.32. Интерактивный Поиск и Инспектор Субтитров (Subtitles Search, Virtualization &amp; Intl.Segmenter)</strong></summary>
-
-- **Встроенный Rust-парсер Matroska (MKV / WebM):**
   - **Анализ встроенных дорожек:** для поддержанных текстовых дорожек MKV/WebM используется встроенное извлечение без декодирования видео; для остальных случаев предусмотрен путь через FFmpeg. Время зависит от индексов, объёма дорожки и накопителя.
   - **Две стратегии извлечения:** точечное чтение по индексной таблице `Cues` с прямым доступом к кластерам субтитров (время зависит от файла и накопителя) и потоковый обход со скачками через видео/аудио блоки (время зависит от файла и накопителя) при отсутствии `Cues`.
   - **Поддержанные варианты `ContentEncodings`:** нативная декомпрессия `zlib` (для стилей `CodecPrivate` и кадров реплик) через `flate2` и восстановление общих заголовков `Header Stripping`.
@@ -2203,24 +2291,6 @@ L-MPV/
 - **Раздельная архитектура окна поиска субтитров по стилям интерфейса:**
   - **Стиль «Капсула» (`subtitles-modal-capsule.css`):** Модульный островной дизайн из 4 независимых парящих ярусов:
     1. *Группа 1 (Шапка):* Разделена на 3 независимые карточки (квадратная иконка 42×42px с перетаскиванием, переключатель режимов `flex: 1`, карточка кнопок действий 136×42px).
-    2. *Группа 2 (Дорожки):* Разделена на 2 независимые карточки (селектор `TrackPicker` `flex: 1` и кнопка «Отслеживание» 136×42px).
-    3. *Группа 3 (Поиск):* Монолитная карточка поиска со спокойным фокусом (чрезмерная неоновая подсветка и паразитный `box-shadow` удалены).
-    4. *Группа 4 (Список):* Монолитная полноразмерная карточка списка с изолированным парящим скроллбаром.
-  - **Стили «Модерн» и «Классический» (`subtitles-modal-base.css`):** Монолитное цельное окно со сплошной стеклянной подложкой (`var(--bg-pill)` / `var(--bg-glass)`), внутренним паддингом и адаптивным скруглением углов `var(--radius-controls)`. Сохранена классическая цельная шапка (иконка с заголовком «Поиск по субтитрам» слева, переключатель по центру, кнопки справа) и единая строка дорожек.
-  - **Чистый скролл без теней (Zero-Elevation Scroll):** В стилях «Модерн» и «Классический» список субтитров прокручивается без паразитных теней под шапкой и блоком поиска, сохраняя ровную стеклянную поверхность окна.
-  - **Унифицированное наименование кнопки «Отслеживание» / «Tracking»:** Во всех стилях («Капсула», «Модерн», «Классический») и языковых локалях (RU/EN) кнопка следования за речью переведена на постоянное компактное наименование «Отслеживание» (`Tracking`).
-  - **Увеличенные области клика (Хитбоксы 28px):** Кликабельные зоны для микро-кнопок перехода между найденными совпадениями (`∧`, `∨`), сброса поисковой строки (`X`) и точной регулировки задержки субтитров (`−`, `+`) расширены до комфортных 28px, обеспечивая безошибочное попадание курсором мыши и пальцем на сенсорных экранах.
-  - **Согласованные радиусы скругления:** Переключатель режимов «Обычный / Инспектор» избавлен от угловатости и строго подчинен единой дизайн-системе скруглений `var(--radius-controls)`.
-
-</details>
-
-<details>
-<summary><strong>5.33. Тепловая Карта Таймлайна (Activity Heatmap &amp; Рельеф Медиапотока)</strong></summary>
-
-- **Визуализация динамического рельефа медиафайла:**
-  - Canvas-полоса (`WaveformActivityStrip.tsx`) показывает уровень звукового сигнала либо объём сжатых видеоданных по времени. Видеобитрейт зависит от кодирования и не является прямым измерением активности сцены.
-- **Два источника анализа данных:**
-  - *Громкость звука (Audio RMS)*: RMS и Peak dBFS рассчитываются Rust-накопителем по PCM `s16le` (48 кГц, стерео), полученному от FFmpeg для выбранной дорожки.
   - *Битрейт видео (Video Bitrate)*: нативный разбор Matroska/WebM или резервный FFmpeg передаёт размеры и временные метки пакетов; Rust рассчитывает `bitrate_kbps` и `packet_counts` с шагом 1 с. Детали выбора движка, таймингов, кэша и агрегации описаны в §3.7. Используется только сбалансированная шкала; число исходных секундных интервалов не определяет плотность рисунка.
 - **Шесть стилей отображения графика:**
   - *Столбики (Bars)*: классический дискретный микро-эквалайзер с закругленными капсулами.
@@ -2239,6 +2309,7 @@ L-MPV/
   - *Закат (`sunset`)*: мягкий градиент от пурпурного к коралловому и золотому;
   - *Северное сияние (`aurora`)*: изумрудно-бирюзовый арктический спектр;
   - *Океан (`ocean`)*: глубокий лазурный градиент от индиго к голубому;
+  - *Плазма (`plasma`)*: неоново-пурпурный высококонтрастный градиент;
   - При наведении показываются метрики соответствующего интервала: RMS/Peak dBFS либо средний видеобитрейт (`18,4 Мбит/с`). Индекс определяется по времени и `step_duration_sec`; для видео шаг равен секунде, последний интервал может быть короче. Аудиопрофиль сохраняет 2048 интервалов на всю длительность; подсказка использует исходный интервал, а не объединённый столбик.
   - При зажатии мыши и перетаскивании ползунка таймлайна (`Timeline.tsx`) используется синхронная шина `timelineScrubSync.ts`: `WaveformActivityStrip` получает координату (`ratio` / `position`) и перерисовывает Canvas в том же кадре анимации без ожидания паузного поллинга `mpv` (1000 мс) и скачков по ключевым кадрам `seek_preview`, а также удерживает видимость парящей полосы на время перетаскивания.
 - **Кэширование и фоновый расчет:**
@@ -2288,7 +2359,7 @@ L-MPV/
   - Стилизованные субтитры ASS/SSA строго позиционируются по координатам оригинального полотна видео (`PlayResX` / `PlayResY`), предотвращая искажение авторского тайпсеттинга на ультрашироких мониторах (21:9) и окнах произвольной пропорции.
   - Обычные текстовые субтитры (SRT, VTT) также по предусмотренному пути удерживаются внутри видимого видеокадра.
   - Внедрён полный комплекс защиты субтитров и экранных надписей (signs) от искажений:
-    1. `sub-ass-override: no` — исходный режим сохранения авторских стилей ASS. Привязка к видимой панели временно переключает `no` на `yes`, чтобы применялся `sub-pos`; исходный режим восстанавливается при снятии смещения. Явные координаты ASS сохраняются; принудительный режим `force` не используется;
+    1. `sub-ass-override: yes` — выставляется один раз при инициализации: `sub-pos` применяется к ASS-раскладке без подмены шрифтов, рантайм-переключения запрещены (сброс ASS-рендера роняет живые позиционированные события на паузе, issue #44). Явные координаты ASS сохраняются; принудительный режим `force` не используется;
     2. `sub-scale-signs: no` — экранные надписи (signs на вывесках, телефонах, книгах) не масштабируются принудительно и сохраняют масштаб 1:1 с физическими объектами в кадре;
     3. `sub-ass-hinting: none` — отключение хинтинга FreeType, предотвращающее ступенчатое дрожание и сдвиг глифов относительно векторных масок в сложных анимациях;
     4. `embeddedfonts: yes` — принудительная распаковка и применение авторских встроенных шрифтов из контейнера MKV;
@@ -2341,7 +2412,7 @@ L-MPV/
 
 ### Источник значений
 
-Базовый радиус — `--radius-controls` (0–48 CSS px до масштабирования интерфейса). Пресеты: `none=0`, `minimal=8`, `default=16`, `smooth=22`, `pill=30`. Пресеты и ручной режим используют `calculateRadiusTokens()` в `src/utils/uiThemeUtils.ts`; значения CSS по умолчанию соответствуют 16px. Не заводить отдельную таблицу радиусов для новых окон.
+Базовый радиус — `--radius-controls` (0–48 CSS px до масштабирования интерфейса; в UI-слайдере `0–34`). Пресеты: `none=0`, `minimal=8`, `default=16`, `smooth=22`, `pill=30`. Пресеты и ручной режим используют `calculateRadiusTokens()` в `src/theme/tokens.ts`; значения CSS по умолчанию соответствуют 16px. Не заводить отдельную таблицу радиусов для новых окон.
 
 Для ненулевого r вспомогательные токены: xs=max(1,round(r×0.25)), sm=max(2,round(r×0.38)), md=max(4,round(r×0.62)), lg=max(6,round(r×0.88)), xl=max(8,round(r×1.25)). При r=0 они равны нулю. Токен pill — специальная вытянутая форма, а не универсальный радиус кнопок.
 
@@ -2767,6 +2838,82 @@ L-MPV/
 </details>
 
 <details>
+<summary><strong>5.49. Локальная аналитика воспроизведения и производительности во вкладке «Система»</strong></summary>
+
+- **Сбор и хранение (`src-tauri/src/analytics/`):**
+  - Все данные собираются исключительно локально без сетевых запросов и сохраняются атомарно в `config/analytics.json` (временный файл `analytics.json.tmp` с переименованием/резервной записью).
+  - Накопление идёт в памяти через `AnalyticsManager` при каждом тике `get_playback_state` (`observe_playback_tick`), без лишних операций I/O: сброс на диск выполняется в фоне раз в 30 секунд при наличии изменений (`dirty`), а также синхронно при закрытии плеера (`CloseRequested`, `ExitRequested`) и перед автообновлением (`updater.rs`).
+  - Фиксируются: запуски главного окна (`on_app_launch`), открытые и досмотренные (≥ 80% длительности или до конца `eof_reached`) файлы, время воспроизведения видео и аудио отдельно, время с AI-апскейлом (и бэкендом `TensorRT` / `DirectML` по состоянию `MpvManager::is_ai_upscale_active`), аппаратное (`hwdec`) vs программное декодирование, время с субтитрами и в теме `Liquid Glass`, прирост сброшенных кадров (`dropped_frames`), средняя скорость воспроизведения, разбивка по разрешениям (`4K UHD`, `1440p QHD`, `1080p FHD`, `720p HD`, `SD`, `Audio`), видео- и аудиокодекам, контейнерам (`MKV`, `MP4`, `FLAC` и др.), а также суточная статистика (до 365 дней), 24-часовой профиль времени суток и до 200 записей медиафайлов.
+  - Календарные вычисления переиспользуют общие функции `civil_from_days`, `days_from_civil` и `current_local_date_parts` из `logging.rs`.
+
+- **Визуализация во вкладке «Система» (`AnalyticsSettingsSection.tsx`):**
+  - Вкладки управления: переключатель сбора (`Вкл / Выкл`), диапазон графика (`7 / 14 / 30` дней), обновление, экспорт отчёта в JSON, экспорт 1560px PNG-постера (`analyticsPngExport.ts`) и двухшаговый сброс статистики.
+  - Четыре KPI-карточки (`AnalyticsKpiGrid.tsx`), столбчатый стековый график активности по дням + 24-часовая кривая времени суток (`AnalyticsActivityChart.tsx`), две интерактивные кольцевые диаграммы на базе общего `CacheUsageRing` (`AnalyticsDonutCard.tsx` для разрешений и видеокодеков с поддержкой стиля «Капсула»), полосы режимов и декодера (`AnalyticsFeatureBars.tsx`), таблицы форматов (`AnalyticsFormatsCard.tsx`), языков (`AnalyticsLanguagesCard.tsx`) и пагинированные списки медиа (`AnalyticsMediaCard.tsx`).
+
+---
+
+</details>
+
+<details>
+<summary><strong>5.50. Системная диагностика, усиление CSP, безопасные ассоциации Windows и исходное разрешение в MediaInfo</strong></summary>
+
+- **Модульный дашборд диагностики (`SystemDiagnosticsSummary.tsx`, `diagnostics/`):**
+  - Интерфейс диагностики разбит на модульные карточки (`DiagnosticsCards.tsx`, `DiagnosticGroupCard.tsx`, `DiagnosticRow.tsx`, `formatDiagnostics.ts`) с отображением сведений об ОС, валидности AI-рантаймов/SM-архитектуры, индикатором дискового пространства и кнопками быстрого перехода к рабочим папкам.
+  - Из заголовков аккордеонов удалены отвлекающие статусные бейджи; состояния наведения в `Liquid Glass` унифицированы по карточкам, чекбоксам и глубине контраста.
+- **Системная интеграция и безопасность (`system_integration.rs`, `tauri.conf.json`, `installer_hooks.nsh`):**
+  - Ассоциации файлов регистрируются через `OpenWithProgids` и `Capabilities` без перезаписи текущих пользовательских программ по умолчанию (`ExtensionAssociationStore` с юнит-тестами).
+  - В `src-tauri/tauri.conf.json` задана строгая политика `Content-Security-Policy` (CSP).
+  - Добавлена директория сторонних лицензий `licenses/` (подключена к ресурсам бандла и портативного релиза, но исключена из `gen_checksums`).
+- **Загрузки AI, декодер обложек и MediaInfo (`upscale/downloader.rs`, `downloadStage.ts`, `mpv_manager.rs`, `MediaInfoVideoSection.tsx`):**
+  - Стадии загрузки AI-компонентов типизированы через `DownloadStepAction` / `DownloadStepComponent` (`emit_stage_event`) с RU/EN-форматированием в UI (`downloadStage.ts`).
+  - В `playlist.rs` добавлена постановка соседних аудиодорожек в очередь, а в `thumbnails/decoder.rs` при `t = 0` пропускается `seek` до декодирования ради сохранения встроенных обложек.
+  - `VideoOutputStatus`, `MediaInfo` и `PlaybackState` передают `source_width` и `source_height` за одну блокировку `mpv`; оверлей `MediaInfoVideoSection` отображает фактическое разрешение кодированного потока (при сохранении `dwidth/dheight` для пропорций окна), а `StandaloneMediaInfoWindow` фильтрует строку `Maximum bit rate` (`hiddenKeys`).
+
+---
+
+</details>
+
+<details>
+<summary><strong>5.51. Унификация иконок панели, морфинг Play/Pause, аудит классического стиля и ПКМ-меню</strong></summary>
+
+- **Единообразие иконок и восстановленный морфинг Play/Pause:**
+  - Иконки панели управления выровнены до `20×20px` (`strokeWidth: 2.4`, отступы `6px` в «Модерн»/«Классический» и `8px` в «Капсула`); `overflow: visible` на `svg.lucide` и `MorphStrokeSvg` устраняет подрезание краёв и субпиксельное мыло.
+  - Восстановлены точные аналитические Безье-контуры из `assets/Pause.svg` в `playPauseMorphPaths.ts` (`1-to-1` соответствие сегментов, пиксел-выровненные внутренние стенки, `viewBox="0 0 24 24"`, `shape-rendering: auto`).
+  - Добавлены и откалиброваны морфинг-иконки `CameraShutterMorphIcon`, `SeekStepMorphIcon`, `SkipTrackMorphIcon`, `AudioLinesMorphIcon`, `VisualizerMorphIcon`, `PlaylistMorphIcon`, `RepeatMorphIcon`, `ShuffleMorphIcon`, `SubtitlesMorphIcon` и `ExportCheckMorphIcon`.
+- **Классический стиль, счётчики и ПКМ-меню:**
+  - В классическом стиле выровнены симметрия крестиков закрытия, концентрические радиусы, линия отступа `16px` в настройках, ширина бейджа портативности в «Капсуле» и пропорции иконок GitHub/Telegram футера (`19px` Classic / `20px` Capsule).
+  - Во всех списках и счётчиках (плейлист, поповеры дорожек, главы, MediaInfo, редактор меню) сняты лишние таблетки/рамки с переходом на табличное выравнивание (`tabular-nums`).
+  - Подменю контекстного меню выравниваются строго по верхнему краю активного пункта (`top: -5px`) с зажимом по вертикали и скроллом при переполнении; из редактора меню убрана лишняя верхняя шапка, а кнопка сброса перенесена в нижнюю панель рядом с разделителем.
+
+---
+
+</details>
+
+<details>
+<summary><strong>5.52. Интерактивный стартовый экран, типы микроанимаций и источники вдохновения</strong></summary>
+
+- **Классификация применённых анимаций, источники вдохновения и стек реализации:**
+  Вместо подключения тяжёлых внешних зависимостей (`Three.js`, `GSAP`, `number-flow` и др.) веб-паттерны перенесены в лёгкие нативные модули L-MPV на WebGL 1, Canvas 2D, SVG (`pathLength`), CSS-композиторе и едином `requestAnimationFrame` с полной совместимостью с `Liquid Glass` (изменяется только внутреннее содержимое карточек без сдвига внешних GLSL-границ) и уважением `useMotionAllowed()` / `html.no-animations` / `prefers-reduced-motion`:
+
+  | Элемент / Сценарий | Тип / Механизм анимации | Источник вдохновения и адаптация | Модули L-MPV |
+  | :--- | :--- | :--- | :--- |
+  | **Фон стартового экрана** | **Canvas 2D Spring-Damper Mesh** (пружинно-демпферная сетка с 4-соседней упругой связью, клик-волнами и автосном `0 FPS`) | **React Bits — Dot Grid**, адаптировано под мини-логотипы L-MPV и радиальную виньетку `56×54%` | `DotGridField.tsx`, `dotGridSimulation.ts`, `DotGridCanvasRenderer.ts` |
+  | **Логотип `L-MPV` на заглушке** | **WebGL 1 GLSL 2D Curl-Fluid Shader** (бесшовный процедурный перелив с 3D-фаской и хроматической дисперсией, `0.85s` появление на 60 FPS и фоновый 30 FPS поток без реакции на курсор, + SVG-фоллбек) | **React Bits — Liquid Ether**, переписано с нуля без Three.js в однопроходный GLSL ES 1.00 шейдер | `EtherBrandMark.tsx`, `EtherBrandRenderer.ts`, `etherBrandShader.ts`, `StaticBrandSvg.tsx` |
+  | **Таймер, громкость и скорость** | **Clipped Vertical Slot Roll** (вертикальное смещение `translateY` + `opacity` внутри `overflow: clip` по разрядам с `tabular-nums`) | **Number Flow / Slot Counter** (веб-счётчики), разряды выравнены (`i0..iN` справа налево и `f0..fN` слева направо от точки) | `RollingDigitStrip.tsx`, `RollingDigits.tsx`, `AnimatedTimeDigits.tsx`, `numericDigitTokens.ts`, `timeDigitTokens.ts` |
+  | **Миниатюра скриншота** | **Fixed-Position Linear Glide & Scale** (появление в правом нижнем углу, пауза, линейный перелёт и уменьшение в иконку камеры) | Паттерн захвата кадра и приземления в иконку действия (`CameraShutterMorphIcon`) | `ScreenshotFlashOverlay.tsx`, `screenshotFeedback.ts`, `CameraShutterMorphIcon.tsx` |
+  | **Миниатюры глав (`ChaptersModal`)** | **Blur-to-Sharp Progressive Reveal** (`opacity` + снятие `filter: blur(6px)` + усадка `scale(1.06 → 1)` поверх шиммера после `onLoad`) | Веб-паттерн плавной подгрузки изображений / скелетонов без скачка | `ChapterThumbnail.tsx`, `ChaptersModal.tsx`, `chapters-modal.css` |
+  | **Галочка просмотренного файла** | **SVG Stroke-Dashoffset Draw + Scale Pop** (прорисовка контура `pathLength={1}` с коротким импульсом масштаба) | **Animate UI / Lottie-style vector check**, с подавлением лишних повторов при виртуальном скролле | `WatchedCheckIcon.tsx`, `PlaylistDrawer.tsx`, `playlist-base.css` |
+  | **Удаление строки в плейлисте** | **Timed Layout Collapse + Unmount Flush** (CSS-схлопывание `height: 44px → 0`, `translateX` и `opacity` за `185ms` до коммита) | **Motion / Animate UI List Collapse**, с фиксацией отложенного удаления при закрытии панели | `usePendingRowCollapse.ts`, `SavedPlaylistPanel.tsx`, `saved-playlists.css` |
+  | **Счётчики аналитики и кэша** | **Single-rAF `easeOutCubic` CountUp** (одиночный и пакетный счётчики за `540–560ms` с привязкой к `openEpoch` / `loadedDays`) | **React Bits — CountUp**, синхронизирован с приходом данных периода, чтобы 5-сек поллинг не сбрасывал цифры | `useCountUpValue.ts`, `AnalyticsKpiGrid.tsx`, `AnalyticsDonutCard.tsx`, `CacheUsageChart.tsx` |
+  | **Графики, кольца и спарклайн** | **SVG Stroke Draw + Radial Mask + Staggered Scale Bars** (`pathLength={1000}` для сплайна/спарклайна, радиальная SVG-маска кольца со снятием по `onAnimationEnd`, волновой `scaleY`/`scaleX`) | **Animate UI / SVG Chart Reveal**, работает в «Классике», «Модерне» и «Капсуле» без лишнего offscreen-композитинга после отрисовки | `AnalyticsActivityChart.tsx`, `CacheUsageRing.tsx`, `AnalyticsFeatureBars.tsx`, `AnalyticsLanguagesCard.tsx`, `AnalyticsFormatsCard.tsx`, `BitrateSparkline.tsx` |
+  | **Контекстное меню и подменю** | **Directional Glide + Zero-Rerender Sliding Hover Rail + Vector Path Morph** (направленный выезд/уход подменю по `translate3d` в `L-MPV` и мгновенное открытие в `Liquid Glass` без рассинхрона GLSL-блюра; `96ms` подсветка строки без скачков на выходе и с удержанием только внутри открытого подменю; `18px` морф-иконки `MenuHoverIcons` через CSS `d: path(...)` — папка, эквалайзер как в нижней кнопке `AudioLinesMorphIcon`, субтитры, ползунки, документ, макет, книга, крышка корзины, часы/таймер, камера, глаз, пин, + `spin`/`rotate-90`/`pop`) | **Motion `AnimatePresence` + macOS/Linear Floating Hover Rail + Animate UI Icon Hover / Path Morph**, без перекоса штрихов и с мгновенными подменю в `Liquid Glass` | `ContextMenu.tsx`, `ContextMenuSubmenu.tsx`, `ContextMenuGroupCard.tsx`, `useMenuHoverRail.ts`, `MenuHoverIcons.tsx`, `menuIconMotion.ts`, `context-menu.css` |
+  | **Смена трека, главы и проводник** | **Cross-fade / SelectionRail** (плавная смена названия в `Titlebar.tsx` без поломки drag окна, оптимистичное обновление плейлиста без моргания, плавный reveal-скролл и микропереходы `ExplorerPanel`) | **Motion `LazyMotion` + Layout Indicator** | `Titlebar.tsx`, `SelectionRail.tsx`, `playlistState.ts`, `playlistScroll.ts`, `ExplorerPanel.tsx`, `TimelinePreview.tsx` |
+
+---
+
+</details>
+
+<details>
 <summary><strong>6. Инструкция по Сборке и Релизу</strong></summary>
 
 
@@ -2809,6 +2956,10 @@ npm run build:bundle
 # Типизация и production-сборка фронтенда (tsc + vite build)
 npx tsc --noEmit --pretty false
 npm run build
+
+# Модульные тесты анимаций, счётчиков, плейлиста, MediaInfo и стартового экрана
+npm run test:motion
+node --test scripts/numeric-digit-tokens.test.mjs scripts/empty-screen-simulation.test.mjs scripts/mediainfo-parser.test.mjs scripts/download-stage.test.mjs scripts/context-menu-motion.test.mjs
 
 # Проверки миграции горячих клавиш и интервалов опроса перед первым кадром
 node scripts/check-upscale-hotkeys.cjs
@@ -2944,6 +3095,7 @@ node scripts/check-context-menu-drag-preview.cjs
 
 ```sh
 node scripts/check-color-system.cjs
+node scripts/check-liquid-glass-colors.cjs
 node scripts/check-interaction-states.cjs
 node scripts/check-surface-opacity.cjs
 ```

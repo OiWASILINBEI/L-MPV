@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "../../../i18n/LanguageContext";
 import { AccordionSection } from "../components/AccordionSection";
 import { AppLogoIcon } from "../../modals/update/AppLogoIcon";
@@ -10,20 +11,24 @@ import {
 } from "../../../theme/appIcons";
 
 interface AppIconSettingsSectionProps {
-  /** Флаг раскрытого состояния аккордеона. */
+  /** Accordion expanded state flag. */
   isOpen: boolean;
-  /** Переключение раскрытия секции. */
-  onToggle: () => void;
+  /** Toggle section expansion. */
+  onToggle?: () => void;
+  sectionId?: string;
+  onToggleSection?: (id: string) => void;
 }
 
 /**
- * Секция выбора расцветки логотипа приложения во вкладке «Кастом».
- * Выводит две отдельные карточки (10 градиентных и 10 однотонных вариаций логотипа L-MPV)
- * с обновлением в интерфейсе, окнах Windows (панель задач / Alt+Tab), ассоциациях и `.exe`.
+ * Section for choosing the application logo colorway in the "Custom" tab.
+ * Renders two separate cards (10 gradient and 10 solid L-MPV logo variants)
+ * updating across the UI, Windows windows (taskbar / Alt+Tab), file associations, and `.exe`.
  */
-export function AppIconSettingsSection({
+export const AppIconSettingsSection = memo(function AppIconSettingsSection({
   isOpen,
   onToggle,
+  sectionId,
+  onToggleSection,
 }: AppIconSettingsSectionProps) {
   const { dict } = useTranslation();
   const labels = dict.settings.appearance.appIcon;
@@ -42,6 +47,8 @@ export function AppIconSettingsSection({
     <AccordionSection
       isOpen={isOpen}
       onToggle={onToggle}
+      sectionId={sectionId}
+      onToggleSection={onToggleSection}
       icon={<AppLogoIcon color="currentColor" />}
       title={labels.sectionTitle}
     >
@@ -79,4 +86,4 @@ export function AppIconSettingsSection({
       </div>
     </AccordionSection>
   );
-}
+});

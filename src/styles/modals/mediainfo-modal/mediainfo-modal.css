@@ -1,6 +1,6 @@
 @import "./mediainfo-modal-capsule.css";
 
-/* ─── Компактное плавающее окно MediaInfo (в стиле MPC) ──── */
+/* ─── Compact floating MediaInfo window (MPC-style) ──── */
 .mediainfo-floating-window {
   position: fixed;
   width: 655px;
@@ -56,7 +56,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4) 12px;
+  padding: var(--space-4) 8px var(--space-4) 12px;
   background: var(--surface-level-3);
   border-bottom: 1px solid var(--border);
   cursor: grab;
@@ -106,7 +106,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: var(--radius-xs);
+  border-radius: max(var(--radius-xs), calc(var(--radius-surface, 16px) - 9px));
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -248,7 +248,7 @@
   border-radius: var(--radius-xs);
 }
 
-/* ─── Универсальные секции и категории MediaInfo ──── */
+/* ─── Universal MediaInfo sections and categories ──── */
 .mediainfo-section {
   margin-bottom: var(--space-6);
 }
@@ -332,7 +332,7 @@
   border-color: rgba(74, 222, 128, 0.4) !important;
 }
 
-/* ─── Строка свойства: выравнивание колонок без лишних пробелов в тексте ──── */
+/* ─── Property row: column alignment without extra whitespace in text ──── */
 .mediainfo-row {
   display: flex;
   align-items: baseline;
@@ -431,7 +431,7 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* Отключение градиентного затемнения при скролле */
+/* Disable scroll gradient fade */
 .mediainfo-standalone [data-scroll-fade],
 .mediainfo-floating-window [data-scroll-fade],
 .mediainfo-standalone__body,
@@ -461,7 +461,7 @@
   max-width: 380px;
 }
 
-/* ─── Автономное изолированное окно MediaInfo ──── */
+/* ─── Standalone isolated MediaInfo window ──── */
 .mediainfo-standalone {
   width: 100%;
   height: 100%;
@@ -817,7 +817,7 @@
   }
 }
 
-/* ─── Чипы-вкладки категорий MediaInfo (Quick Filter / Anchors) ──── */
+/* ─── MediaInfo category chip tabs (Quick Filter / Anchors) ──── */
 .mediainfo-standalone__tabs-bar {
   display: flex;
   align-items: center;
@@ -885,26 +885,21 @@
 }
 
 .mediainfo-tab-chip__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 16px;
-  min-width: 16px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  font-size: var(--fs-3xs);
-  font-weight: 600;
-  border-radius: var(--radius-pill, 9999px);
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: var(--fs-2xs);
+  font-weight: 500;
   color: var(--text-muted);
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
   user-select: none;
 }
 
 .mediainfo-tab-chip--active .mediainfo-tab-chip__badge {
-  background: var(--surface-accent-subtle);
-  color: var(--accent-text);
+  background: transparent;
+  color: var(--text-muted);
 }
 
 .mediainfo-tabs-divider {
@@ -945,7 +940,7 @@
   border-color: transparent;
 }
 
-/* ─── Сворачиваемые секции (Accordion) ──── */
+/* ─── Collapsible sections (Accordion) ──── */
 .mediainfo-section__collapse-trigger {
   display: flex;
   align-items: center;
@@ -981,12 +976,15 @@
 }
 
 .mediainfo-section__count-badge {
+  background: transparent;
+  border: none;
+  padding: 0;
   font-size: var(--fs-2xs);
-  font-weight: 400;
+  font-weight: 500;
+  line-height: 1.2;
   color: var(--text-muted);
-  background: var(--surface-level-3);
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
 .mediainfo-section__flag-badge {
@@ -1040,7 +1038,7 @@
   height: 100%;
   border: 2px dashed var(--accent);
   border-radius: var(--radius-surface);
-  background: rgba(127, 199, 255, 0.04);
+  background: var(--accent-glass);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1053,15 +1051,14 @@
 
 .mediainfo-standalone__drag-icon {
   color: var(--accent-text);
-  animation: bounce 1.2s infinite ease-in-out;
 }
 
-@keyframes bounce {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
+@media (prefers-reduced-motion: reduce) {
+  .mediainfo-standalone,
+  .mediainfo-standalone--closing,
+  .mediainfo-standalone__spinner,
+  .mediainfo-standalone__drag-overlay {
+    animation: none !important;
   }
 }
 

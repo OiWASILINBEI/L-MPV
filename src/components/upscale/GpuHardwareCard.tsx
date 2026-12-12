@@ -8,8 +8,8 @@ interface GpuHardwareCardProps {
 }
 
 /**
- * Аппаратная карточка характеристик графического процессора (GPU).
- * Отображает модель видеокарты, локализованный объем видеопамяти VRAM и рекомендованный бэкенд.
+ * Hardware card displaying GPU specifications.
+ * Shows the GPU model, localized VRAM capacity, and recommended backend.
  */
 export const GpuHardwareCard: React.FC<GpuHardwareCardProps> = React.memo(({ gpuInfo }) => {
   const { dict } = useTranslation();
@@ -88,7 +88,7 @@ export const GpuHardwareCard: React.FC<GpuHardwareCardProps> = React.memo(({ gpu
             alignItems: "center",
             background:
               gpuInfo.recommended_backend === "TensorRT"
-                ? "rgba(46, 204, 113, 0.16)"
+                ? "var(--success-surface)"
                 : "var(--surface-accent-subtle)",
             color:
               gpuInfo.recommended_backend === "TensorRT"

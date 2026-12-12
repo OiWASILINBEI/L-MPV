@@ -6,18 +6,18 @@ import {
   useState,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useSyncExternalStore,
   lazy,
   Suspense,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
+import { PhysicalSize } from "@tauri-apps/api/dpi";
 import { usePlayerState } from "./contexts/PlayerStateContext";
-import { useOsd, showOsd } from "./hooks/useOsd";
+import { useOsd } from "./hooks/useOsd";
 import { useAutoUpscale } from "./hooks/useAutoUpscale";
-import { getCurrentWindow, PhysicalSize } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { EmptyScreen } from "./components/player/EmptyScreen";
 import "./index.css";
@@ -26,6 +26,7 @@ import { FileDragPreview } from "./components/player/FileDragPreview";
 import { PlayerControls } from "./components/player/PlayerControls";
 import { formatSpeedValue } from "./components/player/controls/SpeedPopover";
 import { cleanMediaName } from "./utils/mediaNameUtils";
+import { addRecentFile } from "./utils/recentFilesUtils";
 import { LiquidGlassSync } from "./theme/liquidGlass/LiquidGlassSync";
 import { getPlayerTheme, subscribePlayerTheme } from "./theme/liquidGlass/preferences";
 import { ContextMenu } from "./components/player/ContextMenu";
@@ -33,33 +34,29 @@ import { PlaylistDrawer } from "./components/player/PlaylistDrawer";
 import { SeekIndicator } from "./components/player/SeekIndicator";
 import { VolumeIndicator } from "./components/player/VolumeIndicator";
 import { GlassHud } from "./components/player/GlassHud";
+import { ScreenshotFlashOverlay } from "./components/player/ScreenshotFlashOverlay";
+import { triggerScreenshotEffect } from "./utils/screenshotFeedback";
 import { triggerVolumeFeedback } from "./utils/volumeFeedback";
 import { UpdateInfo } from "./components/modals/UpdateModal";
 import { useAppUpdater } from "./hooks/useAppUpdater";
 import { getVisualizerConfig, saveVisualizerConfig, VisualizerMode } from "./components/player/AudioVisualizer";
 import { applyAccentColor } from "./theme/colors";
 import {
-  getCustomHotkeys,
-  isKeyboardEventMatch,
   VIDEO_MOUSE_ACTIONS,
 } from "./utils/hotkeyUtils";
 import { getFavoriteModel } from "./utils/favoriteModel";
 import { normalizeAmbientSettings } from "./utils/ambientSettingsUtils";
-import { addRecentFile } from "./utils/recentFilesUtils";
 import { getDict, getEffectiveLocale, saveLocale, type Locale } from "./i18n";
-import { getSavedUiSettingsStyle, type UiSettingsStyle } from "./theme/tokens";
 import {
   getSavedSeekStepSeconds,
   getSavedSkipOpeningSeconds,
   triggerSeekIndicator,
 } from "./utils/seekUtils";
+import { useFileDrop } from "./hooks/useFileDrop";
+import { useHotkeysState, useKeydownDispatcher } from "./hooks/useGlobalHotkeys";
+import { useModalRouter } from "./hooks/useModalRouter";
+import { useStartupReveal } from "./hooks/useStartupReveal";
 import { subtitleControlsOffset } from "./utils/subtitleUiGeometry";
-import {
-  getFileNameFromPath,
-  isAudioTrackPath,
-  isSubtitleTrackPath,
-} from "./utils/externalTrackLoader";
-import { resetSettingsViewSession } from "./components/settings/lib/settingsViewSession";
 import { AmbientOverlay } from "./components/player/ambient";
 import type { AmbientMode } from "./utils/ambientSettingsUtils";
 import {
@@ -103,32 +100,49 @@ function App() {
     loadTracks,
     prolongControlsIfActive,
   } = usePlayerState();
-  
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-  const contextMenuRef = useRef(contextMenu);
-  contextMenuRef.current = contextMenu;
-  const lastContextMenuCloseTimeRef = useRef<number>(0);
 
-  const [showMediaInfo, setShowMediaInfo] = useState(false);
-  const [isMediaInfoOpen, setIsMediaInfoOpen] = useState(false);
-  const [showChapters, setShowChapters] = useState(false);
-  const [showSubtitlesSearch, setShowSubtitlesSearch] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [pendingUpdate, setPendingUpdate] = useState<UpdateInfo | null>(null);
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [showUpdateToast, setShowUpdateToast] = useState(false);
+  const {
+    contextMenu,
+    setContextMenu,
+    contextMenuRef,
+    lastContextMenuCloseTimeRef,
+    closeContextMenu,
+    showMediaInfo,
+    setShowMediaInfo,
+    isMediaInfoOpen,
+    setIsMediaInfoOpen,
+    showChapters,
+    setShowChapters,
+    showSubtitlesSearch,
+    setShowSubtitlesSearch,
+    showSettings,
+    pendingUpdate,
+    setPendingUpdate,
+    showUpdateModal,
+    setShowUpdateModal,
+    showUpdateToast,
+    setShowUpdateToast,
+    settingsStyle,
+    openSettings,
+    closeSettings,
+    toggleSettings,
+  } = useModalRouter();
   const appUpdater = useAppUpdater();
 
-  // Когда фоновая загрузка завершилась, показываем тост готовности в правом углу
+  // When background download finishes, show the ready toast in the top-right corner
   useEffect(() => {
     if (appUpdater.phase === "ready" && !showUpdateModal) {
       setShowUpdateToast(true);
     }
   }, [appUpdater.phase, showUpdateModal]);
   const { osdText, osdIcon, isOsdClosing, isOsdError, triggerOsd, clearOsd, getOsdText } = useOsd();
+  // Window reveal, auto-sizing, CLI/deep-link handling and recent-file tracking.
+  useStartupReveal({
+    hasMedia,
+    mediaInfo,
+    setIsMediaInfoOpen,
+    triggerOsd,
+  });
   const [isCursorInUpperHalf, setIsCursorInUpperHalf] = useState(false);
   const [hideControlsInUpperHalf, setHideControlsInUpperHalf] = useState<boolean>(() => {
     try {
@@ -145,70 +159,9 @@ function App() {
     }
   });
   
-  const [settingsStyle, setSettingsStyle] = useState<UiSettingsStyle>(getSavedUiSettingsStyle);
   const isPlaybackReady = hasMedia && Boolean(mediaInfo?.video_ready || mediaInfo?.video_track === false);
   useSettingsModulePreload(isPlaybackReady, settingsStyle);
   useMediaInfoModulePreload(isPlaybackReady);
-  const settingsWasOpenRef = useRef(false);
-
-  const openSettings = useCallback(() => {
-    setIsPlaylistOpen(false);
-    setShowMediaInfo(false);
-    setShowChapters(false);
-    setShowSubtitlesSearch(false);
-    setShowUpdateToast(false);
-    setContextMenu(null);
-    setShowSettings(true);
-  }, []);
-
-  const closeSettings = useCallback(() => {
-    setShowSettings(false);
-  }, []);
-
-  const toggleSettings = useCallback(() => {
-    if (showSettings) {
-      setShowSettings(false);
-    } else {
-      setIsPlaylistOpen(false);
-      setShowMediaInfo(false);
-      setShowChapters(false);
-      setShowSubtitlesSearch(false);
-      setShowUpdateToast(false);
-      setContextMenu(null);
-      setShowSettings(true);
-    }
-  }, [showSettings]);
-
-  useEffect(() => {
-    const handleSettingsStyleChanged = (e: Event) => {
-      const ce = e as CustomEvent<UiSettingsStyle>;
-      if (ce.detail === "modal" || ce.detail === "sidebar") {
-        setSettingsStyle(ce.detail);
-      }
-    };
-    window.addEventListener("l-mpv-ui-settings-style-changed", handleSettingsStyleChanged);
-    return () => window.removeEventListener("l-mpv-ui-settings-style-changed", handleSettingsStyleChanged);
-  }, []);
-
-  useEffect(() => {
-    if (!showSettings) {
-      setSettingsStyle(getSavedUiSettingsStyle());
-    }
-  }, [showSettings]);
-
-  useLayoutEffect(() => {
-    if (settingsWasOpenRef.current && !showSettings) {
-      resetSettingsViewSession();
-    }
-    settingsWasOpenRef.current = showSettings;
-    document.body.classList.toggle(
-      "settings-open",
-      showSettings && settingsStyle === "sidebar",
-    );
-    return () => {
-      document.body.classList.remove("settings-open");
-    };
-  }, [showSettings, settingsStyle]);
 
   /**
    * 只有网址播放才需要用 mpv 的 media-title（yt-dlp 解析出的真实视频名）。
@@ -217,6 +170,10 @@ function App() {
    */
   const isUrlPlayback = /^https?:\/\//i.test(mediaInfo?.path || "");
   const [mediaTitleOverride, setMediaTitleOverride] = useState("");
+  const hasMediaRef = useRef(hasMedia);
+  useEffect(() => {
+    hasMediaRef.current = hasMedia;
+  }, [hasMedia]);
   useEffect(() => {
     const p = mediaInfo?.path || "";
     if (!isUrlPlayback) {
@@ -251,7 +208,6 @@ function App() {
     : fileNameFromPath;
 
   const clickTimerRef = useRef<number | null>(null);
-  const hasMediaRef = useRef(hasMedia);
   const isSteppingRef = useRef(false);
   const videoRotationRef = useRef<number>(0);
   const { wheel: zoomVideo, reset: resetVideoZoom } = useVideoZoom(
@@ -261,10 +217,6 @@ function App() {
       triggerOsd(zoom === 0 ? osd.zoomReset : osd.zoomLevel(Math.round(2 ** zoom * 100)), 1100, false, "zoom");
     },
   );
-
-  useEffect(() => {
-    hasMediaRef.current = hasMedia;
-  }, [hasMedia]);
 
   useEffect(() => {
     if (isPlaylistOpen) {
@@ -298,11 +250,11 @@ function App() {
       applyAccentColor(savedAccent);
     }
 
-    // При каждом запуске плеера апскейлинг всегда гарантированно отключен по умолчанию
+    // Upscaling is guaranteed to be disabled by default on every player launch
     localStorage.setItem("l-mpv-upscale-mode", "off");
 
-    // Фоновая проверка обновлений (показываем ненавязчивое уведомление в правом углу).
-    // Отложена на 1с после старта плеера.
+    // Background update check (shows a subtle notification in the top-right corner).
+    // Deferred by 1s after player startup.
     const updateCheckTimer = window.setTimeout(() => {
       invoke<UpdateInfo | null>("check_launch_and_update")
         .then((info) => {
@@ -318,7 +270,7 @@ function App() {
     return () => window.clearTimeout(updateCheckTimer);
   }, []);
 
-  // Синхронизация настройки автоскрытия панели и привязки субтитров к интерфейсу
+  // Sync panel auto-hide setting and subtitle anchoring to the UI
   useEffect(() => {
     invoke<boolean>("get_subtitles_avoid_ui")
       .then((val) => {
@@ -335,7 +287,7 @@ function App() {
     return () => window.removeEventListener("l-mpv-settings-changed", handleSettingsChange);
   }, []);
 
-  // Отслеживание положения курсора (верхний край экрана в полноэкранном режиме)
+  // Track cursor position (top edge of the screen in fullscreen mode)
   useEffect(() => {
     if (!hideControlsInUpperHalf) {
       setIsCursorInUpperHalf(false);
@@ -343,19 +295,19 @@ function App() {
     }
 
     const handleMouseMove = (e: MouseEvent) => {
-      // Проверяем, наведен ли курсор на блок кнопок управления окном в правом верхнем углу (крестик, развернуть, свернуть)
-      // Расширенная буферная зона (320px от правого края), чтобы интерфейс не исчезал при подведении мыши левее кнопок
+      // Check whether the cursor is over the top-right window control buttons (close, maximize, minimize)
+      // Extended buffer zone (320px from right edge) so the UI does not hide while approaching the buttons
       const target = e.target as HTMLElement | null;
       const isOverWindowControls = Boolean(target?.closest(".titlebar__controls"));
       const isWindowControlsArea = e.clientX>= window.innerWidth - 320;
 
-      // Если курсор находится над крестиком, кнопками окна или на подходе к ним — ни в коем случае не скрываем интерфейс
+      // If cursor is over close/window buttons or approaching them — never hide the UI
       if (isOverWindowControls || isWindowControlsArea) {
         setIsCursorInUpperHalf(false);
         return;
       }
 
-      // Скрывать только если включен полноэкранный режим и курсор поднят к самому верху (зона шапки / верхние 65px)
+      // Hide only when fullscreen is active and cursor is raised to the very top (titlebar zone / top 65px)
       const isTopArea = isFullscreen && e.clientY <= 65;
       setIsCursorInUpperHalf(isTopArea);
     };
@@ -632,52 +584,7 @@ function App() {
 
   useAutoUpscale(mediaInfo?.path);
 
-  // Защитный таймер безопасности (на случай долгого ответа декодера или ошибок)
-  useEffect(() => {
-    let timer: number | null = null;
-    
-    invoke<boolean>("is_standalone_mode")
-      .then((isStandalone) => {
-        isStandaloneModeRef.current = isStandalone;
-        if (!isStandalone) {
-          timer = window.setTimeout(() => {
-            revealWindow();
-          }, 1500);
-        }
-      })
-      .catch(console.error);
-
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [revealWindow]);
-
-  // ─── Показ окна после первого кадра при пустом запуске ────
-  // Бэкенд в этом случае окно не показывает (иначе вспышка прозрачного окна).
-  // Если ожидается медиафайл — ничего не делаем, окно покажет существующий flow.
-  useEffect(() => {
-    let cancelled = false;
-    invoke<boolean>("is_standalone_mode")
-      .then((isStandalone) => {
-        if (isStandalone) return false;
-        return invoke<boolean>("startup_pending");
-      })
-      .then((pending) => {
-        if (cancelled || pending !== false) return;
-        // Два кадра: коммит DOM уже есть, даём браузеру отрисовать его до show().
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            if (!cancelled) revealWindow();
-          }),
-        );
-      })
-      .catch(console.error);
-    return () => {
-      cancelled = true;
-    };
-  }, [revealWindow]);
-
-  // ─── Отображение OSD кадра в левом верхнем углу ────
+  // ─── Top-left frame OSD display ────
   const triggerFrameOsd = useCallback(async () => {
     try {
       await new Promise(r => setTimeout(r, 60));
@@ -689,12 +596,7 @@ function App() {
     }
   }, [triggerOsd]);
 
-  const closeContextMenu = useCallback(() => {
-    lastContextMenuCloseTimeRef.current = Date.now();
-    setContextMenu(null);
-  }, []);
-
-  const [hotkeys, setHotkeys] = useState(getCustomHotkeys());
+  const hotkeys = useHotkeysState();
 
   const latestRef = useRef({
     hasMedia,
@@ -867,6 +769,16 @@ function App() {
       case "copyFrame":
         try {
           await invoke("copy_frame_to_clipboard");
+          triggerScreenshotEffect("copy");
+          triggerOsd(dict.osd.frameCopied, 2000, false, "screenshot");
+        } catch (err) {
+          console.error(err);
+        }
+        break;
+      case "copyFrameWithSubs":
+        try {
+          await invoke("copy_frame_to_clipboard_with_subtitles");
+          triggerScreenshotEffect("copy");
           triggerOsd(dict.osd.frameCopied, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
@@ -875,6 +787,16 @@ function App() {
       case "screenshot":
         try {
           await invoke("take_screenshot");
+          triggerScreenshotEffect("save");
+          triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
+        } catch (err) {
+          console.error(err);
+        }
+        break;
+      case "screenshotWithSubs":
+        try {
+          await invoke("take_screenshot_with_subtitles");
+          triggerScreenshotEffect("save");
           triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
@@ -1045,7 +967,7 @@ function App() {
           const slot = parseInt(localStorage.getItem("l-mpv-upscale-slot") || "1001", 10);
           const selectedModel = localStorage.getItem("l-mpv-upscale-selected-model") || "";
 
-          // Если OSD со статистикой уже открыто, повторное нажатие хоткея скрывает его (toggle)
+          // If stats OSD is already open, pressing the hotkey again hides it (toggle)
           const currentOsd = getOsdText();
           if (currentOsd && currentOsd.startsWith("✨ 4K AI Upscaling")) {
             clearOsd();
@@ -1172,7 +1094,7 @@ function App() {
             const slot = targetModel.slot;
             const backend = localStorage.getItem("l-mpv-upscale-backend") || "DirectML";
 
-            // При выборе любой модели по хоткею гарантированно активируем режим "ai"
+            // Selecting any model via hotkey always activates "ai" mode
             await invoke("switch_upscale_network_hotkey", { slot, backend });
             localStorage.setItem("l-mpv-upscale-mode", "ai");
             localStorage.setItem("l-mpv-upscale-slot", String(slot));
@@ -1209,7 +1131,7 @@ function App() {
       let singleClickAction: string | null = null;
       let doubleClickAction: string | null = null;
 
-      // Поиск действий, относящихся исключительно к контексту видео-полотна
+      // Look up actions bound exclusively to the video canvas context
       for (const actionId of VIDEO_MOUSE_ACTIONS) {
         const codes = curHotkeys[actionId] || [];
         if (codes.includes("MouseLeft")) {
@@ -1220,7 +1142,7 @@ function App() {
         }
       }
 
-      // Гарантированные безопасные дефолты при клике по видео
+      // Guaranteed safe defaults when clicking on video
       if (!singleClickAction) {
         singleClickAction = "togglePause";
       }
@@ -1258,8 +1180,8 @@ function App() {
         return;
       }
 
-      // Если контекстное меню уже открыто или только что закрыто,
-      // повторное нажатие ПКМ должно закрыть меню и не открывать его заново.
+      // If context menu is already open or just closed,
+      // another right-click should close it without reopening.
       if (contextMenuRef.current || (Date.now() - lastContextMenuCloseTimeRef.current < 250)) {
         closeContextMenu();
         return;
@@ -1311,149 +1233,42 @@ function App() {
     [executeAction]
   );
 
-  useEffect(() => {
-    const updateHotkeys = () => setHotkeys(getCustomHotkeys());
-    window.addEventListener("l-mpv-settings-changed", updateHotkeys);
-    return () => window.removeEventListener("l-mpv-settings-changed", updateHotkeys);
-  }, []);
-
-  // ─── Горячие клавиши ──────────────────────────────
-  useEffect(() => {
-    const handleKeyDown = async (e: KeyboardEvent) => {
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest(".color-picker-modal")) return;
-      if (target?.closest(".navigation-popover, .saved-playlists__source-trigger")) return;
-
-      const isSlider = target?.getAttribute("role") === "slider" && !target?.closest(".timeline");
-      const isEditing = target instanceof HTMLInputElement
-        || target instanceof HTMLTextAreaElement
-        || target instanceof HTMLSelectElement
-        || target?.isContentEditable
-        || isSlider;
-      if (isEditing) return;
-
-      // Если сфокусирована интерактивная кнопка, отдаём Space и Enter её локальному обработчику
-      const isButton = target instanceof HTMLButtonElement
-        || target?.getAttribute("role") === "button";
-      if (isButton && (e.code === "Space" || e.code === "Enter" || e.key === " " || e.key === "Enter")) {
-        return;
-      }
-
-      // Ctrl+V：剪贴板是 http(s) 链接。正在播放时排队到末尾，空闲时直接播放。
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyV") {
-        navigator.clipboard.readText().then((text) => {
-          const url = (text || "").trim();
-          if (/^https?:\/\/\S+$/i.test(url)) {
-            if (hasMediaRef.current) {
-              invoke("enqueue_file", { path: url }).catch(() => {});
-            } else {
-              invoke("open_file", { path: url, options: null }).catch(() => {});
-            }
+  // ─── Hotkeys ───────────────────────────────────────
+  // Ctrl+V 链接排队、stats 翻页/开关等前端自有按键，先于可配置热键处理。
+  const handleSpecialKey = useCallback((e: KeyboardEvent): boolean => {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyV") {
+      navigator.clipboard.readText().then((text) => {
+        const url = (text || "").trim();
+        if (/^https?:\/\/\S+$/i.test(url)) {
+          if (hasMediaRef.current) {
+            invoke("enqueue_file", { path: url }).catch(() => {});
+          } else {
+            invoke("open_file", { path: url, options: null }).catch(() => {});
           }
-        }).catch(() => {});
-        return;
-      }
-
-      // 数字键 1~4：stats 面板翻页（mpv 键盘输入被禁用，由前端转发）
-      // 4 映射到第 5 页（轨道信息），原第 4 页（按键绑定）不绑定数字键
-      if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && /^[1-4]$/.test(e.key)) {
-        const page = e.key === "4" ? "5" : e.key;
-        invoke("mpv_command", {
-          command: `script-binding stats/display-page-${page}-toggle`,
-        }).catch(() => {});
-        return;
-      }
-
-      // TAB：开关 stats 面板（内置绑定，L-MPV 设置界面不提供 Tab 快捷键）
-      if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === "Tab") {
-        e.preventDefault();
-        invoke("mpv_command", {
-          command: "script-binding stats/display-stats-toggle",
-        }).catch(() => {});
-        return;
-      }
-
-      const inSettings = latestRef.current.showSettings
-        && Boolean(target?.closest(".settings-side-panel, .modal--settings"));
-      const curHotkeys = latestRef.current.hotkeys;
-      if (inSettings) {
-        if (e.key === "Escape") return;
-        const settingsCodes = curHotkeys.settings || [];
-        if (!settingsCodes.some((code) => isKeyboardEventMatch(e, code))) {
-          return;
         }
-        e.preventDefault();
-        executeAction("settings");
-        return;
-      }
-
-      if (e.code === "Escape" && latestRef.current.isFullscreen) {
-        e.preventDefault();
-        latestRef.current.toggleFullscreen();
-        return;
-      }
-
-      for (const actionId of Object.keys(curHotkeys)) {
-        const customCodes = curHotkeys[actionId] || [];
-        const isMatch = customCodes.some(c => isKeyboardEventMatch(e, c));
-        
-        if (isMatch) {
-          e.preventDefault();
-          executeAction(actionId);
-          return;
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [executeAction]);
-
-  // ─── Открытие файла / подключение внешней дорожки ─────────
-  const handleDroppedFile = useCallback(async (file: string) => {
-    const curHasMedia = latestRef.current.hasMedia;
-    const hotloadEnabled = localStorage.getItem('l-mpv-hotload-enabled') === 'true';
-    const d = getDict(getEffectiveLocale());
-
-    if (hotloadEnabled && curHasMedia && isAudioTrackPath(file)) {
-      try {
-        await invoke("load_audio_file", { path: file });
-        await latestRef.current.loadTracks();
-        showOsd(d.osd.audioLoaded(getFileNameFromPath(file)), { icon: "audio" });
-      } catch (err) {
-        console.error("Ошибка подключения аудиодорожки (Хотлоад):", err);
-        showOsd(d.osd.audioLoadErr, { isError: true });
-      }
-    } else if (hotloadEnabled && curHasMedia && isSubtitleTrackPath(file)) {
-      try {
-        await invoke("load_subtitle_file", { path: file });
-        await latestRef.current.loadTracks();
-        showOsd(d.osd.subsLoaded(getFileNameFromPath(file)), { icon: "subtitles" });
-      } catch (err) {
-        console.error("Ошибка подключения субтитров (Хотлоад):", err);
-        showOsd(d.osd.subtitlesLoadErr, { isError: true });
-      }
-    } else {
-      try {
-        await invoke("open_file", { path: file, options: null });
-      } catch (err) {
-        console.error("Ошибка открытия файла:", err);
-        showOsd(d.osd.openFileErr, { isError: true });
-      }
+      }).catch(() => {});
+      return true;
     }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && /^[1-4]$/.test(e.key)) {
+      const page = e.key === "4" ? "5" : e.key;
+      invoke("mpv_command", {
+        command: `script-binding stats/display-page-${page}-toggle`,
+      }).catch(() => {});
+      return true;
+    }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === "Tab") {
+      invoke("mpv_command", {
+        command: "script-binding stats/display-stats-toggle",
+      }).catch(() => {});
+      return true;
+    }
+    return false;
   }, []);
 
-  const handleDragOver = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-    },
-    []
-  );
+  useKeydownDispatcher(executeAction, latestRef, handleSpecialKey);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
+  // ─── Open file / attach external track ───────────────────
+  const { handleDroppedFile, handleDragOver, handleDrop } = useFileDrop(latestRef);
 
   return (
     <div
@@ -1475,7 +1290,7 @@ function App() {
       <FileDragPreview onFileDrop={handleDroppedFile} />
       <Titlebar title="L-MPV" mediaTitle={mediaTitle} />
 
-      {/* Футуристичный стеклянный Glass HUD: парящие уведомления и центральный Flash-глиф Play/Pause */}
+      {/* Futuristic Glass HUD: floating notifications and centered Flash Play/Pause glyph */}
       <GlassHud
         osdText={osdText}
         osdIcon={osdIcon}
@@ -1507,8 +1322,8 @@ function App() {
             }
           }
         }}
-        >
-        {!hasMedia && <EmptyScreen />}
+      >
+        {!hasMedia && <EmptyScreen paused={showSettings || showUpdateModal} />}
       </div>
 
       <LiquidGlassSync
@@ -1550,9 +1365,10 @@ function App() {
         />
       )}
 
-      {/* Всплывающий оверлей быстрой перемотки в стиле YouTube */}
+      {/* Pop-up YouTube-style fast seek indicator overlay */}
       <SeekIndicator />
       <VolumeIndicator />
+      <ScreenshotFlashOverlay />
 
       <AnimatePresence>
         {contextMenu && (

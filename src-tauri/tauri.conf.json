@@ -41,7 +41,20 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "media-src": "'self' data: blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
+        "worker-src": "'none'",
+        "object-src": "'none'",
+        "frame-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'"
+      }
     }
   },
   "bundle": {
@@ -63,6 +76,13 @@
       "binaries/libmpv-2.dll": "libmpv-2.dll",
       "binaries/ffmpeg.exe": "ffmpeg.exe",
       "binaries/mediainfo.dll": "mediainfo.dll",
+      "../LICENSE": "LICENSE",
+      "../licenses/FFmpeg-LICENSE.txt": "licenses/FFmpeg-LICENSE.txt",
+      "../licenses/Lucide-LICENSE.txt": "licenses/Lucide-LICENSE.txt",
+      "../licenses/MediaInfo-LICENSE.txt": "licenses/MediaInfo-LICENSE.txt",
+      "../licenses/Motion-LICENSE.txt": "licenses/Motion-LICENSE.txt",
+      "../licenses/dnd-kit-LICENSE.txt": "licenses/dnd-kit-LICENSE.txt",
+      "../licenses/libmpv-LICENSE.txt": "licenses/libmpv-LICENSE.txt",
       "../bundled/portable-assets/config/scripts": "config/scripts",
       "../bundled/portable-assets/config/script-modules/startup-logo-bounds.lua": "config/script-modules/startup-logo-bounds.lua",
       "../bundled/portable-assets/config/script-opts/startup_format_logos.conf": "config/script-opts/startup_format_logos.conf",

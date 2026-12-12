@@ -1,6 +1,6 @@
-/* ─── Глобальная адаптивность для узких окон и вертикальных видео ─── */
+/* ─── Global responsiveness for narrow windows and vertical videos ─── */
 @media (max-width: 600px) {
-  /* Кастомный Titlebar */
+  /* Custom Titlebar */
   .titlebar {
     padding: 0 4px 0 10px;
   }
@@ -18,7 +18,7 @@
     height: 32px;
   }
 
-  /* Модальные окна (Настройки, Информация, Обновление) */
+  /* Modals (Settings, MediaInfo, Update) */
   .modal {
     width: calc(100vw - 20px) !important;
     max-width: calc(100vw - 20px) !important;
@@ -33,14 +33,17 @@
     border-radius: var(--radius-surface);
   }
   .modal__header {
-    padding: var(--space-5) 14px;
+    padding: var(--space-5) 12px var(--space-5) 14px;
+  }
+  .modal--settings .modal__header {
+    padding: 0 7px 0 14px;
   }
   .modal__body {
     padding: var(--space-6) 14px;
   }
   .settings-tabs {
-    padding: var(--space-3) 8px !important;
-    gap: var(--space-1) !important;
+    padding: 6px 14px !important;
+    gap: var(--space-2) !important;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -69,7 +72,7 @@
 
 @media (max-width: 520px) {
 
-  /* Всплывающие карточки (Playlist, MediaInfo, Chapters, Subtitles) */
+  /* Pop-up cards (Playlist, MediaInfo, Chapters, Subtitles) */
   .media-info-overlay,
   .playlist-drawer,
   .chapters-modal-overlay,
@@ -82,14 +85,14 @@
     max-height: calc(100% - var(--bottom-overlays-bottom, 80px) - 50px) !important;
   }
 
-  /* Всплывающие списки выбора дорожек */
+  /* Track selection popovers */
   .track-popover {
     min-width: 200px;
     max-width: calc(100vw - 20px);
     bottom: calc(100% + 8px);
   }
   
-  /* Всплывающая плашка контекстного меню */
+  /* Context menu pop-up card */
   .context-menu {
     max-width: calc(100vw - 16px);
     max-height: calc(100vh - 20px);
@@ -128,7 +131,7 @@
 
 @media (max-width: 420px) {
   .titlebar__center {
-    display: none; /* Скрываем длинное имя файла на микро-ширинах чтобы не перекрывать кнопки */
+    display: none; /* Hide long filename at micro widths to avoid overlapping buttons */
   }
   .player-controls-wrapper {
     left: 8px;

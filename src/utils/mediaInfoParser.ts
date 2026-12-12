@@ -430,10 +430,22 @@ export function extractSectionStreamTitle(
   return undefined;
 }
 
+export interface ParseMediaInfoOptions {
+  /** Raw MediaInfo keys (or localized labels) to omit from parsed output. */
+  hiddenKeys?: readonly string[];
+}
+
 /** Парсинг и структурирование строк отчёта MediaInfo */
-export function parseMediaInfoLines(rawText: string, lang: MediaInfoLang = "en"): ParsedMediaInfoReport {
+export function parseMediaInfoLines(
+  rawText: string,
+  lang: MediaInfoLang = "en",
+  options?: ParseMediaInfoOptions
+): ParsedMediaInfoReport {
   if (!rawText) return { rawText: "", cleanText: "", lines: [], sections: [] };
 
+  const hiddenKeySet = options?.hiddenKeys?.length
+    ? new Set(options.hiddenKeys.map((k) => k.trim().toLowerCase()))
+    : null;
   const localized = lang !== "en";
   const keyDict = lang === "ru" ? KEY_TRANSLATIONS : lang === "zh" ? KEY_TRANSLATIONS_ZH : {};
   const sectionDict = lang === "ru" ? SECTION_TRANSLATIONS : lang === "zh" ? SECTION_TRANSLATIONS_ZH : {};
@@ -485,6 +497,12 @@ export function parseMediaInfoLines(rawText: string, lang: MediaInfoLang = "en")
       if (!rawKey && !rawVal) continue;
 
       const key = localized ? keyDict[rawKey] || rawKey : rawKey;
+      if (
+        hiddenKeySet &&
+        (hiddenKeySet.has(rawKey.toLowerCase()) || hiddenKeySet.has(key.toLowerCase()))
+      ) {
+        continue;
+      }
       const val = lang === "ru" ? translateValue(rawVal) : lang === "zh" ? translateValueZh(rawVal) : rawVal;
 
       const formattedLine = `${key.padEnd(38)} : ${val}`;

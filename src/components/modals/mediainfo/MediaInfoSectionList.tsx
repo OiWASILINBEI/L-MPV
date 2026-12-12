@@ -15,7 +15,7 @@ interface MediaInfoSectionItemProps {
   lang: MediaInfoLang;
 }
 
-/** Определение флага дорожки по умолчанию / принудительной по строкам MediaInfo. */
+/** Detects default / forced track flags from MediaInfo rows. */
 function getTrackFlagBadge(
   section: MediaInfoProcessedSection,
   lang: MediaInfoLang
@@ -48,7 +48,7 @@ export const MediaInfoSectionItem: React.FC<MediaInfoSectionItemProps> = React.m
   onCopyRow,
   lang,
 }) => {
-  // Если в секции найдены совпадения поиска, принудительно держим её развернутой
+  // Force the section to stay expanded if search matches are found inside it
   const effectiveCollapsed = isCollapsed && !section.hasMatches;
   const flagBadge = getTrackFlagBadge(section, lang);
   const L = (ru: string, en: string, zh: string) => (lang === "ru" ? ru : lang === "zh" ? zh : en);

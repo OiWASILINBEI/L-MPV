@@ -1,29 +1,29 @@
-//! Модуль системной интеграции L-MPV с операционной системой Windows.
+//! Windows OS system integration module for L-MPV.
 //!
-//! Отвечает за:
-//! - Регистрацию и удаление файловых ассоциаций (ProgID, OpenWith, Default Programs) в реестре Windows.
-//! - Добавление и удаление пункта контекстного меню Проводника Windows («Открыть в L-MPV MediaInfo»).
-//! - Получение системного акцентного цвета Windows (DWM ColorizationColor).
-//! - Переход в системные настройки сопоставления приложений по умолчанию Windows 10/11.
-//! - Оповещение оболочки Windows Shell (SHChangeNotify) для немедленного обновления кэша иконок и меню.
+//! Responsible for:
+//! - Registering and removing file associations (ProgID, OpenWith, Default Programs) in the Windows registry.
+//! - Adding and removing the Windows Explorer context menu item ("Open in L-MPV MediaInfo").
+//! - Retrieving the Windows system accent color (DWM ColorizationColor).
+//! - Opening Windows 10/11 system Default Apps settings.
+//! - Notifying Windows Shell (SHChangeNotify) for immediate icon and menu cache refresh.
 
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use crate::commands::PlayerState;
 
-/// Список поддерживаемых видеоформатов для сопоставления в Проводнике.
+/// List of supported video formats for Explorer association.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     ".mp4", ".mkv", ".avi", ".mov", ".webm", ".ts", ".m4v", ".flv", ".wmv", ".3gp",
     ".mpeg", ".mpg", ".yuv",
 ];
 
-/// Список поддерживаемых аудиоформатов для сопоставления в Проводнике.
+/// List of supported audio formats for Explorer association.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma",
 ];
 
-/// Оповещение оболочки Windows Shell об обновлении ассоциаций файлов и кэша иконок.
+/// Notifies Windows Shell about updated file associations and icon cache.
 #[cfg(target_os = "windows")]
 fn notify_shell_associations_changed() {
     unsafe {
@@ -36,7 +36,81 @@ fn notify_shell_associations_changed() {
     }
 }
 
-/// Получение акцентного цвета Windows из настроек DWM реестра.
+const VIDEO_PROG_ID: &str = "L-MPV.Video";
+const AUDIO_PROG_ID: &str = "L-MPV.Audio";
+const LMPV_PROG_IDS: [&str; 2] = [VIDEO_PROG_ID, AUDIO_PROG_ID];
+
+/// Abstraction over per-extension association entries (`(Default)` and `OpenWithProgids`),
+/// decoupling association rules from live Windows Registry calls for sandbox-safe unit testing.
+trait ExtensionAssociationStore {
+    fn read_default(&self, ext: &str) -> Option<String>;
+    fn delete_default(&mut self, ext: &str);
+    fn add_open_with_progid(&mut self, ext: &str, prog_id: &str) -> std::io::Result<()>;
+    fn remove_open_with_progids(&mut self, ext: &str, prog_ids: &[&str]) -> bool;
+}
+
+#[cfg(target_os = "windows")]
+struct WinRegAssociationStore<'a> {
+    classes: &'a winreg::RegKey,
+}
+
+#[cfg(target_os = "windows")]
+impl ExtensionAssociationStore for WinRegAssociationStore<'_> {
+    fn read_default(&self, ext: &str) -> Option<String> {
+        use winreg::enums::KEY_READ;
+        self.classes
+            .open_subkey_with_flags(ext, KEY_READ)
+            .ok()
+            .and_then(|key| key.get_value::<String, _>("").ok())
+    }
+
+    fn delete_default(&mut self, ext: &str) {
+        use winreg::enums::KEY_ALL_ACCESS;
+        if let Ok(ext_key) = self.classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) {
+            let _ = ext_key.delete_value("");
+        }
+    }
+
+    fn add_open_with_progid(&mut self, ext: &str, prog_id: &str) -> std::io::Result<()> {
+        let (ext_key, _) = self.classes.create_subkey(ext)?;
+        let (open_with, _) = ext_key.create_subkey("OpenWithProgids")?;
+        open_with.set_value(prog_id, &"")
+    }
+
+    fn remove_open_with_progids(&mut self, ext: &str, prog_ids: &[&str]) -> bool {
+        use winreg::enums::KEY_ALL_ACCESS;
+        let Ok(ext_key) = self.classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) else {
+            return false;
+        };
+        if let Ok(open_with) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_ALL_ACCESS) {
+            for prog_id in prog_ids {
+                let _ = open_with.delete_value(prog_id);
+            }
+        }
+        true
+    }
+}
+
+/// Lists L-MPV under "Open with" for `ext` without overwriting the extension key's default value.
+fn offer_for_extension<S: ExtensionAssociationStore>(
+    store: &mut S,
+    ext: &str,
+    prog_id: &str,
+) -> std::io::Result<()> {
+    store.add_open_with_progid(ext, prog_id)
+}
+
+/// Removes L-MPV entries for `ext`, clearing the default value only when it holds an L-MPV ProgID.
+fn withdraw_from_extension<S: ExtensionAssociationStore>(store: &mut S, ext: &str) -> bool {
+    if let Some(current) = store.read_default(ext) {
+        if LMPV_PROG_IDS.contains(&current.as_str()) {
+            store.delete_default(ext);
+        }
+    }
+    store.remove_open_with_progids(ext, &LMPV_PROG_IDS)
+}
+
+/// Retrieves the Windows accent color from DWM registry settings.
 #[tauri::command]
 pub fn get_windows_accent_color() -> Result<String, String> {
     #[cfg(windows)]
@@ -57,7 +131,7 @@ pub fn get_windows_accent_color() -> Result<String, String> {
     Ok("#7fc7ff".to_string())
 }
 
-/// Регистрация ассоциаций файлов в Windows (Portable и установленная версия).
+/// Registers file associations in Windows (Portable and installed versions).
 #[tauri::command]
 pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>, String> {
     let is_ru = locale.as_deref().unwrap_or("ru").starts_with("ru");
@@ -89,8 +163,8 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             }
         };
 
-        let video_prog_id = "L-MPV.Video";
-        let audio_prog_id = "L-MPV.Audio";
+        let video_prog_id = VIDEO_PROG_ID;
+        let audio_prog_id = AUDIO_PROG_ID;
         let active_variant = crate::app_icon::get_saved_app_icon_variant();
         let assoc_icon_spec = crate::app_icon::resolve_assoc_icon_spec(active_variant, &exe_path_str);
         let menu_icon_spec = assoc_icon_spec
@@ -98,7 +172,7 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             .map(|p| format!("\"{p}\",0"))
             .unwrap_or_else(|| format!("\"{exe_path_str}\",0"));
 
-        // 1. Создаем ProgID для видео
+        // 1. Create ProgID for video
         match classes.create_subkey(video_prog_id) {
             Ok((prog_key, _)) => {
                 let video_desc = if is_ru { "Видеофайл L-MPV" } else { "L-MPV Video File" };
@@ -125,7 +199,7 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             }
         }
 
-        // 2. Создаем ProgID для аудио
+        // 2. Create ProgID for audio
         match classes.create_subkey(audio_prog_id) {
             Ok((prog_key, _)) => {
                 let audio_desc = if is_ru { "Аудиофайл L-MPV" } else { "L-MPV Audio File" };
@@ -151,7 +225,7 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             }
         }
 
-        // 3. Регистрация Capabilities для системных настроек Windows 10/11
+        // 3. Register Capabilities for Windows 10/11 system settings
         if let Ok((software, _)) = hkcu.create_subkey("Software") {
             if let Ok((lmpv_key, _)) = software.create_subkey("L-MPV") {
                 if let Ok((cap_key, _)) = lmpv_key.create_subkey("Capabilities") {
@@ -182,55 +256,28 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             }
         }
 
-        // 4. Привязка видеоформатов
-        for &ext in VIDEO_EXTENSIONS {
-            match classes.create_subkey(ext) {
-                Ok((ext_key, _)) => {
-                    let _ = ext_key.set_value("", &video_prog_id);
-                    if let Ok((open_with, _)) = ext_key.create_subkey("OpenWithProgids") {
-                        let _ = open_with.set_value(video_prog_id, &"");
-                    }
-                    logs.push(if is_ru {
-                        format!("[OK] Привязано видео: {}", ext)
-                    } else {
-                        format!("[OK] Associated video: {}", ext)
-                    });
-                }
-                Err(e) => {
-                    logs.push(if is_ru {
-                        format!("[WARN] Ошибка привязки {}: {}", ext, e)
-                    } else {
-                        format!("[WARN] Failed to associate {}: {}", ext, e)
-                    });
-                }
+        // 4-5. Offer L-MPV in "Open with" for video and audio extensions without overwriting existing defaults
+        let mut assoc_store = WinRegAssociationStore { classes: &classes };
+        let offers = VIDEO_EXTENSIONS
+            .iter()
+            .map(|&ext| (ext, video_prog_id))
+            .chain(AUDIO_EXTENSIONS.iter().map(|&ext| (ext, audio_prog_id)));
+        for (ext, prog_id) in offers {
+            match offer_for_extension(&mut assoc_store, ext, prog_id) {
+                Ok(()) => logs.push(if is_ru {
+                    format!("[OK] Добавлено в «Открыть с помощью»: {}", ext)
+                } else {
+                    format!("[OK] Added to 'Open with': {}", ext)
+                }),
+                Err(e) => logs.push(if is_ru {
+                    format!("[WARN] Ошибка привязки {}: {}", ext, e)
+                } else {
+                    format!("[WARN] Failed to associate {}: {}", ext, e)
+                }),
             }
         }
 
-        // 5. Привязка аудиоформатов
-        for &ext in AUDIO_EXTENSIONS {
-            match classes.create_subkey(ext) {
-                Ok((ext_key, _)) => {
-                    let _ = ext_key.set_value("", &audio_prog_id);
-                    if let Ok((open_with, _)) = ext_key.create_subkey("OpenWithProgids") {
-                        let _ = open_with.set_value(audio_prog_id, &"");
-                    }
-                    logs.push(if is_ru {
-                        format!("[OK] Привязано аудио: {}", ext)
-                    } else {
-                        format!("[OK] Associated audio: {}", ext)
-                    });
-                }
-                Err(e) => {
-                    logs.push(if is_ru {
-                        format!("[WARN] Ошибка привязки {}: {}", ext, e)
-                    } else {
-                        format!("[WARN] Failed to associate {}: {}", ext, e)
-                    });
-                }
-            }
-        }
-
-        // 6. Регистрация пункта в контекстном меню Windows Explorer
+        // 6. Register item in the Windows Explorer context menu
         if let Ok((shell_key, _)) = classes.create_subkey("*\\shell\\LMPV.MediaInfo") {
             let _ = shell_key.set_value("", &"L-MPV MediaInfo");
             let _ = shell_key.set_value("Icon", &menu_icon_spec);
@@ -244,7 +291,7 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
             });
         }
 
-        // 7. Оповещение Windows Shell об обновлении ассоциаций и иконок
+        // 7. Notify Windows Shell about updated associations and icons
         notify_shell_associations_changed();
         logs.push(if is_ru {
             "[OK] Кэш иконок Windows Explorer обновлен".to_string()
@@ -270,7 +317,7 @@ pub fn register_file_associations(locale: Option<String>) -> Result<Vec<String>,
     Ok(logs)
 }
 
-/// Удаление ассоциаций файлов в Windows (очистка реестра).
+/// Removes file associations in Windows (registry cleanup).
 #[tauri::command]
 pub fn unregister_file_associations(locale: Option<String>) -> Result<Vec<String>, String> {
     let is_ru = locale.as_deref().unwrap_or("ru").starts_with("ru");
@@ -297,17 +344,9 @@ pub fn unregister_file_associations(locale: Option<String>) -> Result<Vec<String
                 "[OK] Removed L-MPV.Video, L-MPV.Audio ProgIDs and MediaInfo menu item".to_string()
             });
 
+            let mut assoc_store = WinRegAssociationStore { classes: &classes };
             for &ext in VIDEO_EXTENSIONS.iter().chain(AUDIO_EXTENSIONS.iter()) {
-                if let Ok(ext_key) = classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) {
-                    if let Ok(val) = ext_key.get_value::<String, _>("") {
-                        if val == "L-MPV.Video" || val == "L-MPV.Audio" {
-                            let _ = ext_key.delete_value("");
-                        }
-                    }
-                    if let Ok(open_with) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_ALL_ACCESS) {
-                        let _ = open_with.delete_value("L-MPV.Video");
-                        let _ = open_with.delete_value("L-MPV.Audio");
-                    }
+                if withdraw_from_extension(&mut assoc_store, ext) {
                     logs.push(if is_ru {
                         format!("[OK] Очищено расширение: {}", ext)
                     } else {
@@ -329,7 +368,7 @@ pub fn unregister_file_associations(locale: Option<String>) -> Result<Vec<String
             });
         }
 
-        // Оповещение оболочки Windows
+        // Notify Windows Shell
         notify_shell_associations_changed();
         logs.push(if is_ru {
             "[OK] Кэш иконок Windows Explorer обновлен".to_string()
@@ -355,7 +394,7 @@ pub fn unregister_file_associations(locale: Option<String>) -> Result<Vec<String
     Ok(logs)
 }
 
-/// Проверка наличия пункта «Открыть в L-MPV MediaInfo» в контекстном меню Windows Explorer.
+/// Checks whether the "Open in L-MPV MediaInfo" item is present in the Windows Explorer context menu.
 #[tauri::command]
 pub fn is_explorer_context_menu_registered() -> Result<bool, String> {
     #[cfg(target_os = "windows")]
@@ -373,7 +412,7 @@ pub fn is_explorer_context_menu_registered() -> Result<bool, String> {
     Ok(false)
 }
 
-/// Регистрация пункта «Открыть в L-MPV MediaInfo» в контекстном меню Windows Explorer.
+/// Registers the "Open in L-MPV MediaInfo" item in the Windows Explorer context menu.
 #[tauri::command]
 pub fn register_explorer_context_menu(locale: Option<String>) -> Result<Vec<String>, String> {
     let is_ru = locale.as_deref().unwrap_or("ru").starts_with("ru");
@@ -470,7 +509,7 @@ pub fn register_explorer_context_menu(locale: Option<String>) -> Result<Vec<Stri
     Ok(logs)
 }
 
-/// Удаление пункта «Открыть в L-MPV MediaInfo» из контекстного меню Windows Explorer.
+/// Removes the "Open in L-MPV MediaInfo" item from the Windows Explorer context menu.
 #[tauri::command]
 pub fn unregister_explorer_context_menu(locale: Option<String>) -> Result<Vec<String>, String> {
     let is_ru = locale.as_deref().unwrap_or("ru").starts_with("ru");
@@ -510,7 +549,7 @@ pub fn unregister_explorer_context_menu(locale: Option<String>) -> Result<Vec<St
     Ok(logs)
 }
 
-/// Открытие окна системных настроек Windows "Приложения по умолчанию".
+/// Opens the Windows "Default Apps" system settings window.
 #[tauri::command]
 pub fn open_default_apps_settings() -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -533,102 +572,132 @@ pub fn open_default_apps_settings() -> Result<(), String> {
     Ok(())
 }
 
-/// Структурированные диагностические данные обо всех компонентах системы, плеера и ОС.
+/// Structured diagnostic data about all system, player, and OS components.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemDiagnosticsInfo {
-    /// Версия приложения L-MPV (например, "2.7.2")
+    /// L-MPV application version (e.g., "2.7.2")
     pub app_version: String,
-    /// Архитектура сборки ("x86_64")
+    /// Build architecture ("x86_64")
     pub app_arch: String,
-    /// Каталог расположения исполняемого файла
+    /// Directory where the executable is located
     pub app_exe_dir: String,
-    /// Признак работы в портативном режиме
+    /// Whether running in portable mode
     pub is_portable: bool,
 
-    /// Версия библиотеки libmpv-2.dll
+    /// libmpv-2.dll library version
     pub libmpv_version: String,
-    /// Доступность библиотеки libmpv-2.dll на диске
+    /// Whether libmpv-2.dll is available on disk
     pub libmpv_available: bool,
-    /// Наличие скомпилированного видеофильтра vf_animejanai в libmpv
+    /// Whether the compiled vf_animejanai video filter is present in libmpv
     pub libmpv_has_animejanai: bool,
-    /// Путь к файлу libmpv-2.dll
+    /// Path to libmpv-2.dll
     pub libmpv_path: String,
 
-    /// Версия бинарного файла FFmpeg
+    /// FFmpeg binary version
     pub ffmpeg_version: String,
-    /// Доступность утилиты ffmpeg.exe на диске или в PATH
+    /// Whether ffmpeg.exe is available on disk or in PATH
     pub ffmpeg_available: bool,
-    /// Путь к файлу ffmpeg.exe
+    /// Path to ffmpeg.exe
     pub ffmpeg_path: String,
 
-    /// Версия библиотеки MediaInfo
+    /// MediaInfo library version
     pub mediainfo_version: String,
-    /// Доступность библиотеки mediainfo.dll
+    /// Whether mediainfo.dll is available
     pub mediainfo_available: bool,
-    /// Путь к файлу mediainfo.dll
+    /// Path to mediainfo.dll
     pub mediainfo_path: String,
 
-    /// Версия утилиты yt-dlp
+    /// yt-dlp version
     pub ytdlp_version: String,
-    /// Доступность yt-dlp.exe на диске или в PATH
+    /// Whether yt-dlp.exe is available on disk or in PATH
     pub ytdlp_available: bool,
-    /// Путь к файлу yt-dlp.exe
+    /// Path to yt-dlp.exe
     pub ytdlp_path: String,
 
-    /// Доступность библиотеки-моста aji.dll
+    /// Whether bridge library aji.dll is available
     pub aji_available: bool,
-    /// Доступность TensorRT-плагина aji_trt.dll
+    /// Whether TensorRT plugin aji_trt.dll is available
     pub aji_trt_available: bool,
-    /// Доступность DirectML-плагина aji_dml.dll
+    /// Whether DirectML plugin aji_dml.dll is available
     pub aji_dml_available: bool,
-    /// Доступность рантайма TensorRT (nvinfer_11.dll или trtexec.exe)
+    /// Whether TensorRT runtime (nvinfer_11.dll or trtexec.exe) is available
     pub tensorrt_available: bool,
-    /// Доступность рантайма DirectML (DirectML.dll или onnxruntime.dll)
+    /// Whether DirectML runtime (DirectML.dll or onnxruntime.dll) is available
     pub directml_available: bool,
-    /// Количество доступных ONNX-моделей в models/onnx
+    /// Number of available ONNX models in models/onnx
     pub models_count: usize,
-    /// Количество скомпилированных TensorRT .engine файлов
+    /// Number of compiled TensorRT .engine files
     pub compiled_engines_count: usize,
 
-    /// Наименование графического процессора (GPU)
+    /// GPU name
     pub gpu_name: String,
-    /// Производитель видеокарты (NVIDIA, AMD, Intel и т.д.)
+    /// GPU vendor (NVIDIA, AMD, Intel, etc.)
     pub gpu_vendor: String,
-    /// Объём выделенной видеопамяти VRAM в мегабайтах
+    /// Dedicated VRAM size in megabytes
     pub gpu_vram_mb: u64,
-    /// Вычислительная архитектура SM (например, "sm120", "sm89", "sm86")
+    /// Compute SM architecture (e.g., "sm120", "sm89", "sm86")
     pub gpu_sm_arch: String,
-    /// Рекомендуемый бэкенд инференса ("TensorRT" или "DirectML")
+    /// Recommended inference backend ("TensorRT" or "DirectML")
     pub gpu_recommended_backend: String,
-    /// Поддержка аппаратного ускорения TensorRT
+    /// TensorRT hardware acceleration support
     pub gpu_supports_tensorrt: bool,
 
-    /// Статус регистрации контекстного меню в Проводнике
+    /// Explorer context menu registration status
     pub context_menu_registered: bool,
-    /// Наименование операционной системы
+    /// Operating system name
     pub os_name: String,
-    /// Версия WebView2 Runtime (критично для Tauri)
+    /// WebView2 Runtime version (critical for Tauri)
     #[serde(default)]
     pub webview2_version: String,
-    /// Сборка Windows (например, "22631")
+    /// Windows build number (e.g., "22631")
     #[serde(default)]
     pub os_build: String,
-    /// Свободно / всего на диске плеера, МБ
+    /// Free / total space on the player's drive, MB
     #[serde(default)]
     pub disk_free_mb: u64,
     #[serde(default)]
     pub disk_total_mb: u64,
-    /// Шрифты: встроенных / пользовательских
+    /// Fonts: bundled / user-installed
     #[serde(default)]
     pub fonts_builtin: usize,
     #[serde(default)]
     pub fonts_custom: usize,
-    /// Доступность каталога плеера на запись
+    /// Whether the player directory is writable
     #[serde(default)]
     pub exe_dir_writable: bool,
+    /// Contract version of the aji inference bridge
+    #[serde(default)]
+    pub aji_version: String,
+    /// Whether libmpv-2.dll differs from the packaged build hash
+    #[serde(default)]
+    pub player_update_required: bool,
+    /// Whether TensorRT runtime stamp matches the current contract and GPU SM
+    #[serde(default)]
+    pub tensorrt_valid: bool,
+    /// Whether TensorRT builder supports the detected GPU SM architecture
+    #[serde(default)]
+    pub tensorrt_sm_supported: bool,
+    /// Whether DirectML runtime stamp matches the current contract
+    #[serde(default)]
+    pub directml_valid: bool,
+    /// Path to configuration directory (config/)
+    #[serde(default)]
+    pub config_dir: String,
+    /// Path to ONNX models directory (models/onnx/)
+    #[serde(default)]
+    pub models_dir: String,
+    /// Path to AI inference libraries directory (inference/)
+    #[serde(default)]
+    pub inference_dir: String,
+    /// Active logs directory
+    #[serde(default)]
+    pub logs_dir: String,
+    /// Whether logs are currently written to a fallback directory
+    #[serde(default)]
+    pub logs_fallback_active: bool,
 }
 
-/// Поиск пути к библиотеке libmpv по стандартным расположениям.
+/// Searches standard locations for the libmpv library path.
 fn find_libmpv_dll(root: &Path) -> Option<PathBuf> {
     let candidates = [
         root.join("libmpv-2.dll"),
@@ -644,7 +713,7 @@ fn find_libmpv_dll(root: &Path) -> Option<PathBuf> {
 
 static HAS_ANIMEJANAI_FILTER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// Проверка наличия бинарного маркера vf_animejanai в библиотеке libmpv-2.dll.
+/// Checks for the vf_animejanai binary marker in libmpv-2.dll.
 fn check_libmpv_has_animejanai(dll_path: Option<&Path>) -> bool {
     *HAS_ANIMEJANAI_FILTER.get_or_init(|| {
         if let Some(path) = dll_path {
@@ -680,7 +749,7 @@ fn check_libmpv_has_animejanai(dll_path: Option<&Path>) -> bool {
     })
 }
 
-/// Сбор диагностической информации о библиотеке libmpv.
+/// Collects diagnostic information about libmpv.
 fn collect_libmpv_diagnostics(
     root: &Path,
     mpv: &crate::mpv_manager::MpvManager,
@@ -704,8 +773,26 @@ fn collect_libmpv_diagnostics(
     (libmpv_available, libmpv_version, libmpv_has_animejanai, libmpv_path)
 }
 
-/// Сбор сведений о компонентах инференса, плагинах и ONNX-моделях.
-fn collect_inference_diagnostics() -> (bool, bool, bool, bool, bool, usize, usize) {
+struct InferenceDiagnostics {
+    aji_available: bool,
+    aji_trt_available: bool,
+    aji_dml_available: bool,
+    tensorrt_available: bool,
+    directml_available: bool,
+    models_count: usize,
+    compiled_engines_count: usize,
+}
+
+struct RuntimeValidity {
+    aji_version: String,
+    player_update_required: bool,
+    tensorrt_valid: bool,
+    tensorrt_sm_supported: bool,
+    directml_valid: bool,
+}
+
+/// Collects details about inference components, plugins, and ONNX models.
+fn collect_inference_diagnostics() -> InferenceDiagnostics {
     let inf_dir = crate::upscale::get_inference_dir();
     let aji_available = inf_dir.join("aji.dll").is_file();
     let aji_trt_available = inf_dir.join("aji_trt.dll").is_file();
@@ -716,33 +803,10 @@ fn collect_inference_diagnostics() -> (bool, bool, bool, bool, bool, usize, usiz
         inf_dir.join("DirectML.dll").is_file() || inf_dir.join("onnxruntime.dll").is_file();
 
     let models_dir = crate::upscale::get_models_dir();
-    let models_count = std::fs::read_dir(&models_dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|e| {
-                    e.path()
-                        .extension()
-                        .map_or(false, |ext| ext.eq_ignore_ascii_case("onnx"))
-                })
-                .count()
-        })
-        .unwrap_or(0);
+    let models_count = count_files_with_extension(&models_dir, "onnx");
+    let compiled_engines_count = count_files_with_extension(&models_dir, "engine");
 
-    let compiled_engines_count = std::fs::read_dir(&models_dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|e| {
-                    e.path()
-                        .extension()
-                        .map_or(false, |ext| ext.eq_ignore_ascii_case("engine"))
-                })
-                .count()
-        })
-        .unwrap_or(0);
-
-    (
+    InferenceDiagnostics {
         aji_available,
         aji_trt_available,
         aji_dml_available,
@@ -750,10 +814,55 @@ fn collect_inference_diagnostics() -> (bool, bool, bool, bool, bool, usize, usiz
         directml_available,
         models_count,
         compiled_engines_count,
-    )
+    }
 }
 
-/// Сбор диагностической информации об утилите FFmpeg.
+fn count_files_with_extension(dir: &Path, ext: &str) -> usize {
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|v| v.eq_ignore_ascii_case(ext)))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn collect_runtime_validity(
+    root: &Path,
+    gpu: &crate::upscale::GpuHardwareInfo,
+    inf: &InferenceDiagnostics,
+) -> RuntimeValidity {
+    let player_update_required = !crate::upscale::compatibility::native_matches_package(root);
+    let tensorrt_sm_supported = !gpu.supports_tensorrt
+        || crate::upscale::compatibility::runtime_supports_gpu_sm(root, &gpu.sm_architecture);
+    let tensorrt_valid = inf.tensorrt_available
+        && inf.aji_available
+        && inf.aji_trt_available
+        && !player_update_required
+        && crate::upscale::compatibility::runtime_current(root, "TensorRT")
+        && tensorrt_sm_supported;
+    let directml_valid = inf.directml_available
+        && inf.aji_available
+        && inf.aji_dml_available
+        && !player_update_required
+        && crate::upscale::compatibility::runtime_current(root, "DirectML");
+    let aji_version = if inf.aji_available {
+        read_contract_aji_version()
+    } else {
+        String::new()
+    };
+
+    RuntimeValidity {
+        aji_version,
+        player_update_required,
+        tensorrt_valid,
+        tensorrt_sm_supported,
+        directml_valid,
+    }
+}
+
+/// Collects diagnostic information about the FFmpeg utility.
 fn get_ffmpeg_diagnostics(root: &Path) -> (bool, String, String) {
     let candidates = [
         root.join("ffmpeg.exe"),
@@ -862,7 +971,7 @@ fn get_ytdlp_diagnostics(root: &Path) -> (bool, String, String) {
     }
 }
 
-/// Команда получения полной системной диагностики плеера, компонентов и окружения.
+/// Command to retrieve full system diagnostics for the player, components, and environment.
 #[tauri::command]
 pub async fn get_system_diagnostics(
     state: State<'_, PlayerState>,
@@ -873,6 +982,26 @@ pub async fn get_system_diagnostics(
         .map_err(|e| format!("System diagnostics failed: {e}"))?
 }
 
+/// Reads the expected aji bridge version from the bundled dependency manifest.
+fn read_contract_aji_version() -> String {
+    serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../scripts/animejanai-dependencies.json"
+    ))
+    .ok()
+    .and_then(|json| json.get("aji").and_then(|v| v.as_str()).map(str::to_string))
+    .unwrap_or_default()
+}
+
+/// Normalizes Windows product name when registry still reports Windows 10 on build >= 22000.
+fn normalize_windows_product_name(product: &str, build: &str) -> String {
+    let build_num = build.trim().parse::<u32>().unwrap_or(0);
+    if build_num >= 22000 && product.contains("Windows 10") {
+        product.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        product.to_string()
+    }
+}
+
 fn collect_system_diagnostics(
     mpv: &crate::mpv_manager::MpvManager,
 ) -> Result<SystemDiagnosticsInfo, String> {
@@ -880,7 +1009,11 @@ fn collect_system_diagnostics(
     let app_version = env!("CARGO_PKG_VERSION").to_string();
     let app_arch = std::env::consts::ARCH.to_string();
     let app_exe_dir = root.display().to_string();
-    let is_portable = true;
+    let exe_dir_writable = check_dir_writable(&root);
+    let logging_status = crate::logging::get_logging_status();
+    let is_portable = exe_dir_writable
+        && logging_status.configured_mode == "portable"
+        && !logging_status.is_fallback_active;
 
     let (libmpv_available, libmpv_version, libmpv_has_animejanai, libmpv_path) =
         collect_libmpv_diagnostics(&root, mpv);
@@ -891,7 +1024,7 @@ fn collect_system_diagnostics(
         match crate::mediainfo::find_mediainfo_dll() {
             Ok(path) => {
                 let ver = crate::mediainfo::get_mediainfo_version()
-                    .unwrap_or_else(|_| "MediaInfo v24.x (C-API)".to_string());
+                    .unwrap_or_else(|_| "MediaInfo (C-API)".to_string());
                 (true, ver, path.display().to_string())
             }
             Err(_) => (false, "missing".to_string(), "missing".to_string()),
@@ -899,25 +1032,23 @@ fn collect_system_diagnostics(
 
     let (ytdlp_available, ytdlp_version, ytdlp_path) = get_ytdlp_diagnostics(&root);
 
-    let (
-        aji_available,
-        aji_trt_available,
-        aji_dml_available,
-        tensorrt_available,
-        directml_available,
-        models_count,
-        compiled_engines_count,
-    ) = collect_inference_diagnostics();
-
+    let inf = collect_inference_diagnostics();
     let gpu = crate::upscale::detect_system_gpu();
     let gpu_vram_mb = gpu.vram_bytes / (1024 * 1024);
+    let validity = collect_runtime_validity(&root, &gpu, &inf);
+
+    let config_dir = root.join("config");
+    if !config_dir.exists() {
+        let _ = std::fs::create_dir_all(&config_dir);
+    }
+    let models_dir = crate::upscale::get_models_dir();
+    let inference_dir = crate::upscale::get_inference_dir();
 
     let context_menu_registered = is_explorer_context_menu_registered().unwrap_or(false);
     let (os_name, os_build) = collect_os_diagnostics();
     let webview2_version = collect_webview2_version();
     let (disk_free_mb, disk_total_mb) = collect_disk_diagnostics(&root);
     let (fonts_builtin, fonts_custom) = collect_fonts_diagnostics(&root);
-    let exe_dir_writable = check_dir_writable(&root);
 
     Ok(SystemDiagnosticsInfo {
         app_version,
@@ -937,13 +1068,13 @@ fn collect_system_diagnostics(
         ytdlp_version,
         ytdlp_available,
         ytdlp_path,
-        aji_available,
-        aji_trt_available,
-        aji_dml_available,
-        tensorrt_available,
-        directml_available,
-        models_count,
-        compiled_engines_count,
+        aji_available: inf.aji_available,
+        aji_trt_available: inf.aji_trt_available,
+        aji_dml_available: inf.aji_dml_available,
+        tensorrt_available: inf.tensorrt_available,
+        directml_available: inf.directml_available,
+        models_count: inf.models_count,
+        compiled_engines_count: inf.compiled_engines_count,
         gpu_name: gpu.name,
         gpu_vendor: gpu.vendor,
         gpu_vram_mb,
@@ -959,10 +1090,20 @@ fn collect_system_diagnostics(
         fonts_builtin,
         fonts_custom,
         exe_dir_writable,
+        aji_version: validity.aji_version,
+        player_update_required: validity.player_update_required,
+        tensorrt_valid: validity.tensorrt_valid,
+        tensorrt_sm_supported: validity.tensorrt_sm_supported,
+        directml_valid: validity.directml_valid,
+        config_dir: config_dir.display().to_string(),
+        models_dir: models_dir.display().to_string(),
+        inference_dir: inference_dir.display().to_string(),
+        logs_dir: logging_status.active_directory,
+        logs_fallback_active: logging_status.is_fallback_active,
     })
 }
 
-/// Имя ОС и номер сборки из реестра (без новых зависимостей).
+/// OS name and build number from the registry (without extra dependencies).
 fn collect_os_diagnostics() -> (String, String) {
     #[cfg(windows)]
     {
@@ -975,20 +1116,21 @@ fn collect_os_diagnostics() -> (String, String) {
                 .get_value::<String, _>("CurrentBuildNumber")
                 .or_else(|_| cv.get_value::<u32, _>("CurrentBuildNumber").map(|n| n.to_string()))
                 .unwrap_or_default();
+            let normalized = normalize_windows_product_name(&product, &build);
             let arch = std::env::consts::ARCH;
-            return (format!("{product} ({arch})"), build);
+            return (format!("{normalized} ({arch})"), build);
         }
     }
     ("Windows (x86_64)".to_string(), String::new())
 }
 
-/// Версия WebView2 Runtime из реестра EdgeUpdate.
+/// WebView2 Runtime version from the EdgeUpdate registry.
 fn collect_webview2_version() -> String {
     #[cfg(windows)]
     {
         use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
         use winreg::RegKey;
-        // Клиентские ключи WebView2 регистрируются в обоих кустах.
+        // WebView2 client keys are registered in both hives.
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
             let hk = RegKey::predef(root);
             if let Ok(clients) = hk.open_subkey("SOFTWARE\\Microsoft\\EdgeUpdate\\Clients") {
@@ -1007,7 +1149,7 @@ fn collect_webview2_version() -> String {
                 }
             }
         }
-        // Fallback: установленный Edge содержит совместимый рантайм.
+        // Fallback: installed Edge contains a compatible runtime.
         let hk = RegKey::predef(HKEY_CURRENT_USER);
         if let Ok(blink) = hk.open_subkey("SOFTWARE\\Microsoft\\Edge\\BLBeacon") {
             if let Ok(ver) = blink.get_value::<String, _>("version") {
@@ -1017,11 +1159,11 @@ fn collect_webview2_version() -> String {
             }
         }
     }
-    // Локализация — на фронте (пустая строка -> "—"), чтобы не шить русский в API.
+    // Localization is on the frontend (empty string -> "—") so Russian is not hardcoded in the API.
     "unknown".to_string()
 }
 
-/// Свободное / полное место на томе каталога плеера, МБ.
+/// Free / total space on the player directory's volume, MB.
 fn collect_disk_diagnostics(root: &Path) -> (u64, u64) {
     #[cfg(windows)]
     {
@@ -1031,7 +1173,7 @@ fn collect_disk_diagnostics(root: &Path) -> (u64, u64) {
         let mut avail: u64 = 0;
         let mut total: u64 = 0;
         let mut free: u64 = 0;
-        // SAFETY: указатели на локальные u64, wide жив до конца вызова.
+        // SAFETY: pointers to local u64, wide stays alive until the call completes.
         let ok = unsafe {
             GetDiskFreeSpaceExW(
                 windows::core::PCWSTR(wide.as_ptr()),
@@ -1047,7 +1189,7 @@ fn collect_disk_diagnostics(root: &Path) -> (u64, u64) {
     (0, 0)
 }
 
-/// Подсчёт встроенных и пользовательских шрифтов рядом с exe.
+/// Counts bundled and user fonts next to the exe.
 fn collect_fonts_diagnostics(root: &Path) -> (usize, usize) {
     const BUILTIN: [&str; 5] = [
         "Inter-Variable.ttf",
@@ -1096,7 +1238,7 @@ fn check_dir_writable(root: &Path) -> bool {
     }
 }
 
-/// Открыть произвольный путь плеера в Проводнике (только внутри каталога приложения).
+/// Opens an arbitrary player path in Explorer (only inside the application directory).
 #[tauri::command]
 pub fn open_path_in_explorer(path: String) -> Result<(), String> {
     let root = crate::upscale::get_app_root_dir();
@@ -1106,7 +1248,7 @@ pub fn open_path_in_explorer(path: String) -> Result<(), String> {
     } else {
         root.join(target)
     };
-    // Защита: не выходим за пределы каталога плеера и системных путей.
+    // Guard: do not escape outside the player directory and system paths.
     let canonical_root = root.canonicalize().unwrap_or(root.clone());
     let canonical_target = resolved.canonicalize().unwrap_or(resolved.clone());
     if !canonical_target.starts_with(&canonical_root) {
@@ -1123,5 +1265,160 @@ pub fn open_path_in_explorer(path: String) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         return Err("Только Windows".into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_windows_product_name() {
+        assert_eq!(
+            normalize_windows_product_name("Windows 10 Pro", "22631"),
+            "Windows 11 Pro"
+        );
+        assert_eq!(
+            normalize_windows_product_name("Windows 10 Pro", "19045"),
+            "Windows 10 Pro"
+        );
+        assert_eq!(
+            normalize_windows_product_name("Windows 11 Home", "26100"),
+            "Windows 11 Home"
+        );
+    }
+
+    #[test]
+    fn test_read_contract_aji_version_not_empty() {
+        assert!(!read_contract_aji_version().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod association_tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(Default)]
+    struct ExtEntry {
+        default: Option<String>,
+        open_with: BTreeSet<String>,
+    }
+
+    #[derive(Default)]
+    struct InMemoryAssociationStore {
+        entries: BTreeMap<String, ExtEntry>,
+    }
+
+    impl InMemoryAssociationStore {
+        fn ext_with(&mut self, ext: &str, default: Option<&str>, open_with: &[&str]) {
+            let entry = self.entries.entry(ext.to_string()).or_default();
+            entry.default = default.map(str::to_string);
+            for prog_id in open_with {
+                entry.open_with.insert((*prog_id).to_string());
+            }
+        }
+
+        fn default_of(&self, ext: &str) -> Option<&str> {
+            self.entries.get(ext).and_then(|e| e.default.as_deref())
+        }
+
+        fn open_with_of(&self, ext: &str) -> Vec<String> {
+            self.entries
+                .get(ext)
+                .map(|e| e.open_with.iter().cloned().collect())
+                .unwrap_or_default()
+        }
+    }
+
+    impl ExtensionAssociationStore for InMemoryAssociationStore {
+        fn read_default(&self, ext: &str) -> Option<String> {
+            self.entries.get(ext).and_then(|e| e.default.clone())
+        }
+
+        fn delete_default(&mut self, ext: &str) {
+            if let Some(entry) = self.entries.get_mut(ext) {
+                entry.default = None;
+            }
+        }
+
+        fn add_open_with_progid(&mut self, ext: &str, prog_id: &str) -> std::io::Result<()> {
+            self.entries
+                .entry(ext.to_string())
+                .or_default()
+                .open_with
+                .insert(prog_id.to_string());
+            Ok(())
+        }
+
+        fn remove_open_with_progids(&mut self, ext: &str, prog_ids: &[&str]) -> bool {
+            let Some(entry) = self.entries.get_mut(ext) else {
+                return false;
+            };
+            for prog_id in prog_ids {
+                entry.open_with.remove(*prog_id);
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn offering_keeps_another_programs_default() {
+        let mut store = InMemoryAssociationStore::default();
+        store.ext_with(".ts", Some("VSCode.ts"), &["VSCode.ts"]);
+
+        offer_for_extension(&mut store, ".ts", VIDEO_PROG_ID).unwrap();
+
+        assert_eq!(store.default_of(".ts"), Some("VSCode.ts"));
+        assert_eq!(store.open_with_of(".ts"), ["L-MPV.Video", "VSCode.ts"]);
+    }
+
+    #[test]
+    fn offering_a_new_extension_sets_no_default() {
+        let mut store = InMemoryAssociationStore::default();
+
+        offer_for_extension(&mut store, ".flv", VIDEO_PROG_ID).unwrap();
+
+        assert_eq!(store.default_of(".flv"), None);
+        assert_eq!(store.open_with_of(".flv"), ["L-MPV.Video"]);
+    }
+
+    #[test]
+    fn offer_then_withdraw_leaves_extension_intact() {
+        let mut store = InMemoryAssociationStore::default();
+        store.ext_with(".mp4", Some("VLC.mp4"), &["VLC.mp4", "SomePlayer.mp4"]);
+
+        offer_for_extension(&mut store, ".mp4", VIDEO_PROG_ID).unwrap();
+        assert!(withdraw_from_extension(&mut store, ".mp4"));
+
+        assert_eq!(store.default_of(".mp4"), Some("VLC.mp4"));
+        assert_eq!(store.open_with_of(".mp4"), ["SomePlayer.mp4", "VLC.mp4"]);
+    }
+
+    #[test]
+    fn withdrawing_clears_legacy_lmpv_default() {
+        let mut store = InMemoryAssociationStore::default();
+        store.ext_with(".mp3", Some("L-MPV.Audio"), &["L-MPV.Audio", "VLC.mp3"]);
+
+        assert!(withdraw_from_extension(&mut store, ".mp3"));
+
+        assert_eq!(store.default_of(".mp3"), None);
+        assert_eq!(store.open_with_of(".mp3"), ["VLC.mp3"]);
+    }
+
+    #[test]
+    fn withdrawing_unregistered_extension_is_noop() {
+        let mut store = InMemoryAssociationStore::default();
+
+        assert!(!withdraw_from_extension(&mut store, ".wma"));
+        assert!(!store.entries.contains_key(".wma"));
+    }
+
+    #[test]
+    fn listed_extensions_are_valid_dotted_names() {
+        for ext in VIDEO_EXTENSIONS.iter().chain(AUDIO_EXTENSIONS.iter()) {
+            assert!(ext.starts_with('.') && ext.len() > 1, "{ext}");
+            assert!(!ext.contains(['\\', '/', ' ']), "{ext}");
+        }
     }
 }

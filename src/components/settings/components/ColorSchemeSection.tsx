@@ -40,7 +40,7 @@ import { ColorPickerModal } from "../../modals/ColorPickerModal";
 import { onColor } from "../../../theme/colorMath";
 
 interface ColorSchemeSectionProps {
-  /** Опциональный callback при изменении акцентного цвета */
+  /** Optional callback when the accent color changes */
   onAccentChange?: (color: string) => void;
 }
 
@@ -76,12 +76,12 @@ const GLOW_OPTIONS = [
 ] as const;
 
 /**
- * Интерактивная секция настройки цветового оформления плеера L-MPV:
- * - расцветка фона и поверхностей плеера (кинематографичные темы оформления);
- * - акцентные палитры (пастельные, стандартные, системный цвет Windows, добавление своих цветов);
- * - настройка интенсивности неонового свечения.
+ * Interactive color scheme configuration section for L-MPV:
+ * - player background and surface colorways (cinematic appearance themes);
+ * - accent palettes (pastel, standard, Windows system color, custom user colors);
+ * - neon glow intensity configuration.
  */
-export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
+export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = React.memo(({
   onAccentChange,
 }) => {
   const { dict } = useTranslation();
@@ -100,7 +100,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
   const [customColors, setCustomColors] = useState<string[]>(() => getCustomColors());
   const [showColorPicker, setShowColorPicker] = useState<boolean>(false);
 
-  // Синхронизация внешних событий (смена темы из пресетов или других вкладок)
+  // Sync external events (theme changes from presets or other tabs)
   useEffect(() => {
     const handleThemeChanged = (e: Event) => {
       const customEvent = e as CustomEvent<PlayerThemeId>;
@@ -144,7 +144,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
     };
   }, []);
 
-  // Выбор темы оформления плеера (или тонировки в режиме Liquid Glass)
+  // Select player appearance theme (or tint in Liquid Glass mode)
   const handleSelectTheme = useCallback((themeKey: GlassTintId) => {
     if (isGlassTheme) {
       setGlassTint(themeKey);
@@ -157,7 +157,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
     }
   }, [isGlassTheme]);
 
-  // Выбор акцентного цвета
+  // Select accent color
   const handleSelectAccentColor = useCallback((hex: string) => {
     setActiveColor(hex);
     applyAccentColor(hex);
@@ -170,7 +170,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
     onAccentChange?.(hex);
   }, [onAccentChange]);
 
-  // Выбор цвета темы Windows
+  // Select Windows system theme color
   const handleSelectWindowsColor = useCallback(async () => {
     try {
       const winColor = await invoke<string>("get_windows_accent_color");
@@ -185,7 +185,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
     }
   }, [onAccentChange]);
 
-  // Добавление кастомного цвета
+  // Add custom color
   const handleAddCustomColor = useCallback((hex: string) => {
     const upperHex = hex.toUpperCase();
     if (!customColors.includes(upperHex) && customColors.length < MAX_CUSTOM_COLORS) {
@@ -197,14 +197,14 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
     setShowColorPicker(false);
   }, [customColors, handleSelectAccentColor]);
 
-  // Удаление кастомного цвета
+  // Remove custom color
   const handleRemoveCustomColor = useCallback((idx: number) => {
     const nextColors = customColors.filter((_, i) => i !== idx);
     setCustomColors(nextColors);
     saveCustomColors(nextColors);
   }, [customColors]);
 
-  // Изменение интенсивности свечения
+  // Change glow intensity
   const handleSelectGlow = useCallback((intensity: GlowIntensity) => {
     setGlowIntensity(intensity);
     saveGlowIntensity(intensity);
@@ -235,7 +235,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
 
   return (
     <>
-      {/* ── Блок 1: Цвет самого плеера (Тема оформления / Тонировка Liquid Glass) ── */}
+      {/* ── Block 1: Player Surface Theme / Liquid Glass Tint ── */}
       <div style={{ ...cardStyle, marginBottom: "var(--space-5)" }} className="theme-card">
         <div className="player-themes-header">
           <div className="row-center row-gap-3">
@@ -267,7 +267,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
           </div>
         </div>
 
-        {/* Палитра тем оформления плеера */}
+        {/* Player appearance theme palette */}
         <div className="player-themes-selector">
           {isGlassTheme && (
             <ColorSwatch
@@ -301,7 +301,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
         </div>
       </div>
 
-      {/* ── Блок 2: Акцентный цвет ── */}
+      {/* ── Block 2: Accent Color ── */}
       <div style={{ ...cardStyle, marginBottom: "var(--space-5)" }} className="theme-card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span className="t-label">
@@ -313,7 +313,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
         </div>
 
         <div className="color-columns-grid mt-2">
-          {/* Колонки 1 и 2: Пастельные и Стандартные цвета */}
+          {/* Columns 1 & 2: Pastel and Standard colors */}
           {[
             { title: dict.settings.appearance.colorScheme.pastel, presets: PASTEL_PRESETS },
             { title: dict.settings.appearance.colorScheme.standard, presets: STANDARD_PRESETS },
@@ -360,14 +360,14 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
             </div>
           ))}
 
-          {/* Колонка 3: Пользовательские (тема Windows + свои цвета до 16) */}
+          {/* Column 3: Custom (Windows theme + up to 16 user colors) */}
           <div className="color-column-card">
             <div className="color-column-card__header">
               <span className="color-column-card__title">{dict.settings.appearance.colorScheme.myColors}</span>
               <span className="color-column-card__badge">{customColors.length}/{MAX_CUSTOM_COLORS}</span>
             </div>
             <ColorSwatchGrid>
-              {/* 1. Кнопка «Цвет темы Windows» */}
+              {/* 1. "Windows Theme Color" button */}
               <ColorSwatch
                 onClick={handleSelectWindowsColor}
                 className="color-circle--windows"
@@ -376,28 +376,31 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
                 <Monitor size={15} />
               </ColorSwatch>
 
-              {/* 2. Список добавленных пользователем цветов */}
+              {/* 2. List of user-added custom colors */}
               {customColors.map((hex, idx) => (
-                <div key={`${hex}-${idx}`} style={{ position: "relative" }}>
+                <div key={`${hex}-${idx}`} className="color-swatch-slot">
                   <ColorSwatch
                     onClick={() => handleSelectAccentColor(hex)}
                     selected={activeColor.toLowerCase() === hex.toLowerCase()}
                     color={hex}
-                    >
-                    <span
-                      className="color-circle__remove-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveCustomColor(idx);
-                      }}
-                      >
-                      <X size={10} />
-                    </span>
-                  </ColorSwatch>
+                    aria-label={hex}
+                  />
+                  <button
+                    type="button"
+                    className="color-circle__remove-btn"
+                    aria-label={`${dict.settings.hotkeys.btnRemove} ${hex}`}
+                    title={dict.settings.hotkeys.btnRemove}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemoveCustomColor(idx);
+                    }}
+                  >
+                    <X size={10} />
+                  </button>
                 </div>
               ))}
 
-              {/* 3. Кнопка добавления нового цвета + */}
+              {/* 3. Add new color button + */}
               {customColors.length < MAX_CUSTOM_COLORS && (
                 <ColorSwatch
                   onClick={() => setShowColorPicker(true)}
@@ -408,7 +411,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
                 </ColorSwatch>
               )}
 
-              {/* 4. Пустые слоты-заполнители для ровной матрицы 4х4 */}
+              {/* 4. Empty placeholder slots to keep an even 4x4 matrix */}
               {Array.from({
                 length: Math.max(0, MAX_CUSTOM_COLORS - customColors.length - (customColors.length < MAX_CUSTOM_COLORS ? 1 : 0)),
               }).map((_, i) => (
@@ -419,7 +422,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
         </div>
       </div>
 
-      {/* ── Блок 3: Интенсивность неонового свечения (Glow Intensity) ── */}
+      {/* ── Block 3: Neon Glow Intensity ── */}
       <div style={cardStyle} className="theme-card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="row-center row-gap-3">
@@ -465,7 +468,7 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
         </div>
       </div>
 
-      {/* Модальное окно выбора цвета (Color Picker) */}
+      {/* Color Picker modal */}
       <AnimatePresence propagate>
         {showColorPicker && (
           <ColorPickerModal
@@ -478,4 +481,4 @@ export const ColorSchemeSection: React.FC<ColorSchemeSectionProps> = ({
       </AnimatePresence>
     </>
   );
-};
+});

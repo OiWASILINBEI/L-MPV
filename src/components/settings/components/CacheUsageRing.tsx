@@ -1,5 +1,6 @@
-import type { CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { cacheRingSegments, roundedCacheArc } from "../lib/cacheRingGeometry";
+import { useMotionAllowed } from "../../motion/useMotionAllowed";
 
 export interface CacheSlice {
   id: string;
@@ -10,7 +11,7 @@ export interface CacheSlice {
 }
 
 /**
- * Интерактивное кольцо кэша с эффектом выдвижения сегмента (Arc Pop-out) при наведении.
+ * Interactive cache donut chart with segment pop-out effect on hover.
  */
 export function CacheUsageRing({
   slices,
@@ -19,6 +20,7 @@ export function CacheUsageRing({
   value,
   hoveredId,
   onHoverSlice,
+  animateKey = "default",
 }: {
   slices: CacheSlice[];
   total: number;
@@ -26,14 +28,18 @@ export function CacheUsageRing({
   value: string;
   hoveredId?: string | null;
   onHoverSlice?: (id: string | null) => void;
+  animateKey?: unknown;
 }) {
+  const maskId = useId().replace(/:/g, "");
+  const motionAllowed = useMotionAllowed();
   const positive = slices.filter((slice) => slice.bytes > 0);
   const capsule = cacheRingSegments(positive.map((slice) => slice.bytes));
 
-  const POP_OUT_DISTANCE = 5;
-
   const activeSlice = positive.find((s) => s.id === hoveredId);
   const hasHover = Boolean(activeSlice);
+  const drawKey = String(animateKey);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const revealDraw = motionAllowed && total > 0 && revealedKey !== drawKey;
 
   return (
     <div
@@ -45,96 +51,99 @@ export function CacheUsageRing({
         viewBox="0 0 176 176"
         className={`system-cache-ring__arcs ${hasHover ? "has-hover" : ""}`}
       >
+        {revealDraw && (
+          <defs>
+            <mask
+              id={maskId}
+              maskUnits="userSpaceOnUse"
+              x="-16"
+              y="-16"
+              width="208"
+              height="208"
+            >
+              <circle
+                key={drawKey}
+                cx="88"
+                cy="88"
+                r="75"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="42"
+                pathLength={100}
+                className="system-cache-ring__reveal"
+                onAnimationEnd={() => setRevealedKey(drawKey)}
+              />
+            </mask>
+          </defs>
+        )}
+
         {total === 0 && (
           <circle cx="88" cy="88" r="75" className="system-cache-ring__empty" />
         )}
 
-        {/* Обычный режим (Modern / Classic) */}
-        {(() => {
-          const count = positive.length;
-          const minPct = count > 1 ? Math.min(1.2, 25 / count) : 0;
-          const poolPct = 100 - count * minPct;
-          let ringOffset = 0;
+        <g mask={revealDraw ? `url(#${maskId})` : undefined}>
+          {/* Standard mode (Modern / Classic) */}
+          {(() => {
+            const count = positive.length;
+            const minPct = count > 1 ? Math.min(1.2, 25 / count) : 0;
+            const poolPct = 100 - count * minPct;
+            let ringOffset = 0;
 
-          return positive.map((slice) => {
-            const start = ringOffset;
-            const proportional = total > 0 ? (slice.bytes / total) * poolPct : 0;
-            const size = count > 1 ? minPct + proportional : 100;
-            ringOffset += size;
+            return positive.map((slice) => {
+              const start = ringOffset;
+              const proportional = total > 0 ? (slice.bytes / total) * poolPct : 0;
+              const size = count > 1 ? minPct + proportional : 100;
+              ringOffset += size;
+              const isPopped = hoveredId === slice.id;
 
-            const midPercent = start + size / 2;
-            const midAngleDeg = (midPercent / 100) * 360;
-            const rad = (midAngleDeg * Math.PI) / 180;
+              return (
+                <circle
+                  key={slice.id}
+                  cx="88"
+                  cy="88"
+                  r="75"
+                  pathLength="100"
+                  className={`system-cache-ring__segment ${isPopped ? "is-popped" : ""}`}
+                  onMouseEnter={() => onHoverSlice?.(slice.id)}
+                  style={
+                    {
+                      stroke: slice.color,
+                      "--segment-size": size,
+                      "--segment-offset": start,
+                    } as CSSProperties
+                  }
+                />
+              );
+            });
+          })()}
+
+          {/* Capsule mode */}
+          {capsule.map((segment) => {
+            const slice = positive[segment.index];
+            if (!slice) return null;
             const isPopped = hoveredId === slice.id;
-            const dx = isPopped ? Math.cos(rad) * POP_OUT_DISTANCE : 0;
-            const dy = isPopped ? Math.sin(rad) * POP_OUT_DISTANCE : 0;
 
-            return (
+            return capsule.length === 1 ? (
               <circle
-                key={slice.id}
+                key={segment.index}
+                className={`system-cache-ring__capsule ${isPopped ? "is-popped" : ""}`}
                 cx="88"
                 cy="88"
                 r="75"
-                pathLength="100"
-                className={`system-cache-ring__segment ${isPopped ? "is-popped" : ""}`}
+                stroke={slice.color}
                 onMouseEnter={() => onHoverSlice?.(slice.id)}
-                style={
-                  {
-                    stroke: slice.color,
-                    "--segment-size": size,
-                    "--segment-offset": start,
-                    "--pop-color": slice.color,
-                    transform: isPopped ? `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)` : undefined,
-                  } as CSSProperties
-                }
+              />
+            ) : (
+              <path
+                key={segment.index}
+                className={`system-cache-ring__capsule ${isPopped ? "is-popped" : ""}`}
+                d={roundedCacheArc(segment.start, segment.size)}
+                fill={slice.color}
+                onMouseEnter={() => onHoverSlice?.(slice.id)}
               />
             );
-          });
-        })()}
-
-        {/* Капсульный режим (Capsule) */}
-        {capsule.map((segment) => {
-          const slice = positive[segment.index];
-          if (!slice) return null;
-
-          const midAngleDeg = segment.start + segment.size / 2;
-          const rad = (midAngleDeg * Math.PI) / 180;
-          const isPopped = hoveredId === slice.id;
-          const dx = isPopped ? Math.cos(rad) * POP_OUT_DISTANCE : 0;
-          const dy = isPopped ? Math.sin(rad) * POP_OUT_DISTANCE : 0;
-
-          return capsule.length === 1 ? (
-            <circle
-              key={segment.index}
-              className={`system-cache-ring__capsule ${isPopped ? "is-popped" : ""}`}
-              cx="88"
-              cy="88"
-              r="75"
-              stroke={slice.color}
-              onMouseEnter={() => onHoverSlice?.(slice.id)}
-              style={
-                {
-                  "--pop-color": slice.color,
-                  transform: isPopped ? `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)` : undefined,
-                } as CSSProperties
-              }
-            />
-          ) : (
-            <path
-              key={segment.index}
-              className={`system-cache-ring__capsule ${isPopped ? "is-popped" : ""}`}
-              d={roundedCacheArc(segment.start, segment.size)}
-              fill={slice.color}
-              onMouseEnter={() => onHoverSlice?.(slice.id)}
-              style={
-                {
-                  "--pop-color": slice.color,
-                  transform: isPopped ? `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)` : undefined,
-                } as CSSProperties
-              }
-            />
-          );
-        })}
+          })}
+        </g>
       </svg>
 
       <div className="system-cache-ring__center">

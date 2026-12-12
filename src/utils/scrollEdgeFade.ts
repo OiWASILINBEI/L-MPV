@@ -16,7 +16,7 @@ const ATTRIBUTE = "data-scroll-fade";
 const isScrollable = (overflow: string) => overflow === "auto" || overflow === "scroll";
 
 function updateEdges(element: HTMLElement) {
-  // Контекстное меню, окно обновления и окно MediaInfo не должны иметь затемнений краев при скролле
+  // Context menus, update modal, and MediaInfo window should not show scroll edge fades
   if (element.closest(".context-menu, .context-menu__group, .context-menu__submenu, .update-modal-capsule, .update-modal-card, .update-modal-container, .update-card__notes-wrap, .update-modal-notes-wrap, .mediainfo-standalone, .mediainfo-floating-window, .media-info-overlay, .media-info-modal")) {
     element.removeAttribute(ATTRIBUTE);
     return;
@@ -25,20 +25,21 @@ function updateEdges(element: HTMLElement) {
   const { clientWidth, clientHeight } = element;
   const edges: string[] = [];
   if (clientWidth && clientHeight) {
-    const style = getComputedStyle(element);
     const verticalRange = element.scrollHeight - clientHeight;
-    if (verticalRange > 1 && isScrollable(style.overflowY)) {
-      if (element.scrollTop > 1) edges.push("top");
-      if (verticalRange - element.scrollTop > 1) edges.push("bottom");
-    }
-
     const horizontalRange = element.scrollWidth - clientWidth;
-    if (horizontalRange > 1 && isScrollable(style.overflowX)) {
-      const fromLeft = style.direction === "rtl"
-        ? horizontalRange + element.scrollLeft
-        : element.scrollLeft;
-      if (fromLeft > 1) edges.push("left");
-      if (horizontalRange - fromLeft > 1) edges.push("right");
+    if (verticalRange > 1 || horizontalRange > 1) {
+      const style = getComputedStyle(element);
+      if (verticalRange > 1 && isScrollable(style.overflowY)) {
+        if (element.scrollTop > 1) edges.push("top");
+        if (verticalRange - element.scrollTop > 1) edges.push("bottom");
+      }
+      if (horizontalRange > 1 && isScrollable(style.overflowX)) {
+        const fromLeft = style.direction === "rtl"
+          ? horizontalRange + element.scrollLeft
+          : element.scrollLeft;
+        if (fromLeft > 1) edges.push("left");
+        if (horizontalRange - fromLeft > 1) edges.push("right");
+      }
     }
   }
 
@@ -87,16 +88,22 @@ export function initScrollEdgeFade(root: HTMLElement = document.body): () => voi
   };
 
   const visit = (node: Node, callback: (element: HTMLElement) => void) => {
-    if (!(node instanceof Element)) return;
-    if (node instanceof HTMLElement && node.matches(SCROLLPORTS)) callback(node);
+    if (!(node instanceof HTMLElement)) return;
+    if (node.matches(SCROLLPORTS)) callback(node);
     node.querySelectorAll<HTMLElement>(SCROLLPORTS).forEach(callback);
   };
+
+  const HIGH_FREQ_TARGETS = ".timeline__track, .timeline__segments, .timeline__thumb, .time-display, .audio-visualizer, .volume-slider, .media-info__sparkline";
 
   const mutations = new MutationObserver(records => {
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      if (target && target.closest(HIGH_FREQ_TARGETS)) continue;
       const scrollport = target?.closest<HTMLElement>(SCROLLPORTS);
-      if (scrollport) register(scrollport);
+      if (scrollport) {
+        if (registered.has(scrollport)) queue(scrollport);
+        else register(scrollport);
+      }
       if (target instanceof HTMLElement && registered.has(target) && !target.matches(SCROLLPORTS)) {
         resize.unobserve(target);
         registered.delete(target);
@@ -105,7 +112,7 @@ export function initScrollEdgeFade(root: HTMLElement = document.body): () => voi
       }
       for (const added of record.addedNodes) visit(added, register);
       for (const removed of record.removedNodes) {
-        if (!(removed instanceof Element) || root.contains(removed)) continue;
+        if (!(removed instanceof HTMLElement) || root.contains(removed)) continue;
         for (const element of registered) {
           if (!removed.contains(element)) continue;
           resize.unobserve(element);

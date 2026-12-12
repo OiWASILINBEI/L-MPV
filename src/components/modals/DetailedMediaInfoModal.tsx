@@ -2,10 +2,10 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useOverlayDismiss } from "../../hooks/useOverlayDismiss";
 import { CopyCheckMorphIcon } from "../common/CopyCheckMorphIcon";
+import { ExportCheckMorphIcon } from "../common/ExportCheckMorphIcon";
 import {
   FileText,
   X,
-  Download,
   Search,
   AlertCircle,
   Languages,
@@ -63,6 +63,7 @@ export function DetailedMediaInfoModal({
   const [lang, setLang] = useState<MediaInfoLang>(() => locale);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [copied, setCopied] = useState<boolean>(false);
+  const [exported, setExported] = useState<boolean>(false);
   const [copiedSectionId, setCopiedSectionId] = useState<string | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<CategoryKey>("all");
@@ -88,12 +89,14 @@ export function DetailedMediaInfoModal({
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copySectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Очистка таймеров копирования при размонтировании
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
       if (copySectionTimerRef.current) clearTimeout(copySectionTimerRef.current);
     };
   }, []);
@@ -313,6 +316,9 @@ export function DetailedMediaInfoModal({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      setExported(true);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = setTimeout(() => setExported(false), 2000);
 
       window.dispatchEvent(
         new CustomEvent("show-osd", {
@@ -358,7 +364,7 @@ export function DetailedMediaInfoModal({
             aria-label={lang === "ru" ? dict.detailedMediaInfoModal.langTooltipRu : lang === "zh" ? dict.detailedMediaInfoModal.langTooltipZh : dict.detailedMediaInfoModal.langTooltipEn}
             >
             <Languages size={13} />
-            <span style={{ fontSize: "var(--fs-2xs)", fontWeight: 600 }}>{lang === "ru" ? "RU" : lang === "zh" ? "中文" : "EN"}</span>
+            <span style={{ fontSize: "var(--fs-2xs)", fontWeight: 600 }}>{lang === "ru" ? "RU" : lang === "zh" ? "ZH" : "EN"}</span>
           </button>
 
           <span className="mediainfo-actions-divider" aria-hidden="true" />
@@ -384,7 +390,7 @@ export function DetailedMediaInfoModal({
             aria-label={dict.detailedMediaInfoModal.exportTxt}
             disabled={!baseReport.rawText}
             >
-            <Download size={14} />
+            <ExportCheckMorphIcon exported={exported} variant="download" size={14} />
           </button>
 
           {/* Закрыть окно */}

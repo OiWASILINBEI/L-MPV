@@ -1,8 +1,11 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Film, X } from "lucide-react";
+import { X } from "lucide-react";
+import { ChapterThumbnail } from "./chapters/ChapterThumbnail";
 import { useSurfaceDismiss } from "../motion/useSurfaceDismiss";
 import { MotionSurface } from "../motion/MotionSurface";
+import { SelectionRail } from "../motion/SelectionRail";
+import { useMotionAllowed } from "../motion/useMotionAllowed";
 import { usePlayerState, usePlayerProgress } from "../../contexts/PlayerStateContext";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { formatTime } from "../../utils/timeUtils";
@@ -20,20 +23,22 @@ import {
 const CHAPTER_THUMBNAIL_WIDTH = 320;
 
 interface ChaptersModalProps {
-  /** Обработчик закрытия панели. */
+  /** Panel close handler. */
   onClose: () => void;
 }
 
 /**
- * Окно со списком глав.
+ * Chapters list modal window.
  */
 export function ChaptersModal({ onClose }: ChaptersModalProps) {
   const { mediaInfo, tracks, chapters, seekTo } = usePlayerState();
   const { position } = usePlayerProgress();
   const { dict } = useTranslation();
   const { handleClose } = useSurfaceDismiss({ onClose });
+  const motionAllowed = useMotionAllowed();
   const listRef = useRef<HTMLDivElement>(null);
   const initialScrollDoneRef = useRef(false);
+  const lastAutoScrolledChapterRef = useRef<number>(-1);
 
   const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() =>
     getSavedControlBarStyle()
@@ -80,10 +85,10 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
     width: CHAPTER_THUMBNAIL_WIDTH,
   });
 
-  // Локальный выбор главы пользователем для мгновенного тактильного отклика
+  // Local chapter selection by the user for instant tactile feedback
   const [selectedChapterIndex, setSelectedChapterIndex] = useState<number | null>(null);
 
-  // Определение активной главы с запасом 150мс на погрешность тайминга ключевых кадров
+  // Active chapter detection with a 150ms margin for keyframe timing tolerance
   let calculatedActiveIndex = -1;
   const posWithEpsilon = position + 0.15;
   for (let i = chapters.length - 1; i>= 0; i--) {
@@ -93,7 +98,7 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
     }
   }
 
-  // Приоритет отдан явно выбранной главе до завершения позиционирования
+  // Priority is given to the explicitly selected chapter until seek completes
   const activeIndex = selectedChapterIndex !== null ? selectedChapterIndex : calculatedActiveIndex;
   const activeOrderIndex = chapters.findIndex((c) => c.index === activeIndex);
   const countBadge =
@@ -103,7 +108,7 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
         : `${chapters.length}`
       : "";
 
-  // Автоматический сброс временного выбора, когда воспроизведение подтвердило позицию или по таймауту безопасности
+  // Automatic reset of temporary selection once playback confirms position or after safety timeout
   useEffect(() => {
     if (selectedChapterIndex === null) return;
     if (calculatedActiveIndex === selectedChapterIndex) {
@@ -116,22 +121,29 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
     return () => clearTimeout(safetyTimer);
   }, [calculatedActiveIndex, selectedChapterIndex]);
 
-  // При переключении медиафайла разрешаем повторный стартовый скролл к активной главе
+  // Allow initial scroll to active chapter again when switching media files
   useEffect(() => {
     initialScrollDoneRef.current = false;
+    lastAutoScrolledChapterRef.current = -1;
   }, [mediaPath]);
 
-  // При открытии окна глав прокручиваем список к текущей активной главе
+  // Scroll list to the currently active chapter on open (instant) and smoothly on subsequent switches
   useEffect(() => {
-    if (initialScrollDoneRef.current || activeIndex < 0 || !listRef.current) return;
+    if (activeIndex < 0 || !listRef.current) return;
+    if (initialScrollDoneRef.current && lastAutoScrolledChapterRef.current === activeIndex) return;
     const activeButton = listRef.current.querySelector<HTMLElement>(
       `[data-chapter-index="${activeIndex}"]`
     );
     if (activeButton) {
+      const isInitial = !initialScrollDoneRef.current;
       initialScrollDoneRef.current = true;
-      activeButton.scrollIntoView({ block: "nearest" });
+      lastAutoScrolledChapterRef.current = activeIndex;
+      activeButton.scrollIntoView({
+        block: "nearest",
+        behavior: !isInitial && motionAllowed ? "smooth" : "auto",
+      });
     }
-  }, [activeIndex, chapters.length]);
+  }, [activeIndex, chapters.length, motionAllowed]);
 
   return (
     <div className="chapters-modal-overlay" onClick={handleClose}>
@@ -166,15 +178,10 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
           </div>
         </div>
 
-        <div ref={listRef} className="chapters-list">
+        <SelectionRail ref={listRef} activeKey={String(activeIndex)} className="chapters-list">
           {chapters.length > 0 ? (
             chapters.map((chapter) => {
               const thumb = thumbnails[chapter.index];
-              const thumbStateClass = thumb?.src
-                ? "chapter-item__thumb--ready"
-                : thumb?.failed
-                  ? "chapter-item__thumb--failed"
-                  : "chapter-item__thumb--loading";
 
               return (
                 <button
@@ -197,21 +204,12 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
                 >
                   {showThumbnails ? (
                     <>
-                      <div
-                        className={`chapter-item__thumb ${thumbStateClass}`}
-                        aria-hidden="true"
-                      >
-                        {thumb?.src ? (
-                          <img
-                            src={thumb.src}
-                            alt=""
-                            draggable={false}
-                            onError={() => markThumbnailFailed(chapter.index)}
-                          />
-                        ) : (
-                          <Film size={15} strokeWidth={1.75} />
-                        )}
-                      </div>
+                      <ChapterThumbnail
+                        chapterIndex={chapter.index}
+                        src={thumb?.src}
+                        failed={thumb?.failed}
+                        onFailed={markThumbnailFailed}
+                      />
                       <div className="chapter-item__content">
                         <span className="chapter-item__title">
                           {chapter.title || dict.chapters.chapterItem(chapter.index + 1)}
@@ -239,7 +237,7 @@ export function ChaptersModal({ onClose }: ChaptersModalProps) {
               {dict.chapters.noChapters}
             </div>
           )}
-        </div>
+        </SelectionRail>
       </MotionSurface>
     </div>
   );

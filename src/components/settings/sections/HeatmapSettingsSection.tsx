@@ -1,13 +1,13 @@
 import { SettingsIcon } from "../components/SettingsIcon";
 /**
- * Модуль настроек кинематографичной тепловой карты таймлайна (Activity Heatmap).
+ * Settings module for the cinematic timeline Activity Heatmap.
  *
- * Спроектирован в едином компактном дизайн-коде с «Настройками интерфейса» и «Аудио-визуалайзером»:
- * - Компактная карточка интерактивного живого превью рельефа.
- * - Верхний ряд (.viz-grid-top): цветовая палитра спектра + круглая кнопка питания (Power).
- * - Двухколоночная сетка: источник данных и расположение слева, стиль рельефа справа.
- * - Однострочные премиальные ползунки (.ui-premium-slider) с градиентным заполнением и сбросом.
- * - Компактная однострочная панель очистки дискового кэша.
+ * Designed in the same compact visual language as "Interface Settings" and "Audio Visualizer":
+ * - Compact interactive live relief preview card.
+ * - Top row (.viz-grid-top): spectrum color palette + round Power button.
+ * - Two-column grid: data source and placement on left, relief style on right.
+ * - Single-line premium sliders (.ui-premium-slider) with gradient fill and reset.
+ * - Compact single-line disk cache clear bar.
  */
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -57,10 +57,12 @@ import {
 
 interface HeatmapSettingsSectionProps {
   isOpen: boolean;
-  onToggle: () => void;
+  onToggle?: () => void;
+  sectionId?: string;
+  onToggleSection?: (id: string) => void;
 }
 
-// Генерация демонстрационных сэмплов для живого превью в настройках
+// Demo sample generation for live preview in settings
 const PREVIEW_SAMPLES: number[] = Array.from({ length: 96 }, (_, i) => {
   const t = i / 95;
   const sin1 = Math.sin(t * Math.PI * 4);
@@ -79,9 +81,11 @@ const PREVIEW_VIDEO_DATA: HeatmapDataResponse = {
   } },
 };
 
-export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
+export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = React.memo(({
   isOpen,
   onToggle,
+  sectionId,
+  onToggleSection,
 }) => {
   const { dict, locale } = useTranslation();
   const [config, setConfig] = useState<HeatmapConfig>(() => getHeatmapConfig());
@@ -114,7 +118,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
     }
   }, [dict]);
 
-  // Синхронизация при внешних изменениях конфигурации и очистка таймера при размонтировании
+  // Sync on external config changes and clean up timer on unmount
   useEffect(() => {
     const handleConfigChanged = (e: Event) => {
       const custom = e as CustomEvent<HeatmapConfig>;
@@ -139,7 +143,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
     setConfig(next);
   }, []);
 
-  // Живая перерисовка интерактивного мини-превью в настройках
+  // Live redraw of interactive mini-preview in settings
   const drawPreview = useCallback(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -169,13 +173,24 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
 
   useEffect(() => {
     drawPreview();
+    const container = containerRef.current;
+    const ro =
+      isOpen && container && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            drawPreview();
+          })
+        : null;
+    if (ro && container) {
+      ro.observe(container);
+    }
     window.addEventListener("l-mpv-accent-changed", drawPreview);
     window.addEventListener("l-mpv-theme-changed", drawPreview);
     return () => {
+      ro?.disconnect();
       window.removeEventListener("l-mpv-accent-changed", drawPreview);
       window.removeEventListener("l-mpv-theme-changed", drawPreview);
     };
-  }, [drawPreview]);
+  }, [drawPreview, isOpen]);
 
   const handlePreviewMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -337,7 +352,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
       "opacity var(--t-fast) var(--ease-smooth), filter var(--t-fast) var(--ease-smooth)",
   };
 
-  // Вспомогательный рендер компактной однострочной карточки ползунка (как в «Настройках интерфейса»)
+  // Helper to render compact single-line slider card (matching "Interface Settings")
   const renderCompactSliderRow = (params: {
     icon: React.ReactNode;
     label: string;
@@ -457,6 +472,8 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
     <AccordionSection
       isOpen={isOpen}
       onToggle={onToggle}
+      sectionId={sectionId}
+      onToggleSection={onToggleSection}
       icon={<ChartColumnIncreasing size={18} />}
       title={
         dict.settings.appearance.heatmap?.sectionTitle ||
@@ -467,7 +484,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
         style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}
         ref={containerRef}
       >
-        {/* ── Интерактивный живой предпросмотр рельефа ── */}
+        {/* ── Interactive live relief preview ── */}
         <div
           className="option-card"
           style={{
@@ -490,7 +507,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
             </span>
           </div>
 
-          {/* Компактный фиксированный контейнер превью: ровно под максимальную высоту 38px */}
+          {/* Compact fixed preview container: sized cleanly for max 38px height */}
           <div
             style={{
               width: "100%",
@@ -505,7 +522,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
               onMouseLeave={handlePreviewMouseLeave}
               style={{
                 width: "100%",
-                // Полоса рельефа масштабируется по высоте согласно настройке
+                // Relief strip scales vertically per setting
                 height: config.height + 2,
                 borderRadius: "var(--radius-sm, 6px)",
                 background: "var(--surface-level-2)",
@@ -529,7 +546,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
           </div>
         </div>
 
-        {/* ── Верхний ряд (.viz-grid-top): Цветовая палитра (слева) + Кнопка питания Power (справа) ── */}
+        {/* ── Top row (.viz-grid-top): Color palette (left) + Power button (right) ── */}
         <div className="viz-grid-top">
           <div
             className="option-card"
@@ -605,7 +622,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
             </div>
           </div>
 
-          {/* Карточка переключения: кликабельная круглая кнопка Power */}
+          {/* Toggle card: clickable round Power button */}
           <div
             className="option-card"
             style={{
@@ -641,7 +658,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
           </div>
         </div>
 
-        {/* ── Основной двухколоночный ряд: Источник и Расположение (слева) + Стили рельефа (справа) ── */}
+        {/* ── Main two-column row: Source & Placement (left) + Relief styles (right) ── */}
         <div
           className="controls-and-time-grid"
           style={{
@@ -652,7 +669,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
           inert={controlsLocked}
           aria-disabled={controlsLocked}
         >
-          {/* Левая карточка: Источник данных + Расположение полосы */}
+          {/* Left card: Data source + Strip placement */}
           <div
             className="option-card"
             style={{
@@ -660,7 +677,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
               justifyContent: "space-between",
             }}
           >
-            {/* Верхний ярус: Источник данных */}
+            {/* Upper tier: Data source */}
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
               <div style={optionBlockHeaderStyle}>
                 <div style={optionBlockTitleStyle}>
@@ -745,7 +762,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
               </div>
             </div>
 
-            {/* Нижний ярус: Расположение полосы */}
+            {/* Lower tier: Strip placement */}
             <div
               style={{
                 display: "flex",
@@ -814,7 +831,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
             </div>
           </div>
 
-          {/* Правая карточка: Внешний вид рельефа */}
+          {/* Right card: Relief appearance */}
           <div
             className="option-card"
             style={{
@@ -902,7 +919,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
           </div>
         </div>
 
-        {/* ── Компактные однострочные ползунки геометрии (.ui-premium-slider) ── */}
+        {/* ── Compact single-line geometry sliders (.ui-premium-slider) ── */}
         {renderCompactSliderRow({
           icon: <Sliders size={15} />,
           label:
@@ -944,7 +961,7 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
             updateConfig({ opacity: DEFAULT_HEATMAP_CONFIG.opacity }),
         })}
 
-        {/* ── Компактная однострочная плашка дискового кэша профилей ── */}
+        {/* ── Compact single-line profile disk cache bar ── */}
         <div
           className="option-card"
           style={{
@@ -989,4 +1006,4 @@ export const HeatmapSettingsSection: React.FC<HeatmapSettingsSectionProps> = ({
       </div>
     </AccordionSection>
   );
-};
+});

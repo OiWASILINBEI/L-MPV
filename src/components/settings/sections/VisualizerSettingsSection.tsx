@@ -29,7 +29,9 @@ import {
 
 interface VisualizerSettingsSectionProps {
   isOpen: boolean;
-  onToggle: () => void;
+  onToggle?: () => void;
+  sectionId?: string;
+  onToggleSection?: (id: string) => void;
 }
 
 import {
@@ -41,11 +43,13 @@ import {
 import { VisualizerPreviewCard } from "../components/VisualizerPreviewCard";
 
 /**
- * Изолированная секция настроек аудио-визуализатора для окна настроек (SettingsModal).
+ * Isolated audio visualizer settings section for the settings window (SettingsModal).
  */
-export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps> = ({
+export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps> = React.memo(({
   isOpen,
   onToggle,
+  sectionId,
+  onToggleSection,
 }) => {
   const { dict } = useTranslation();
   const [visualizerConfig, setVisualizerConfig] = useState<VisualizerConfig>(() =>
@@ -73,8 +77,8 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
     saveVisualizerConfig(updated);
   };
 
-  // Заблокированные (серые, некликабельные) контролы вместо скрытия:
-  // раскладка не прыгает при вкл/выкл, окно настроек стабильно.
+  // Disabled (grayed, non-clickable) controls instead of hiding:
+  // layout never jumps when toggling on/off, settings window stays stable.
   const controlsLocked = !visualizerConfig.enabled;
   const lockedStyle: React.CSSProperties = {
     opacity: controlsLocked ? 0.45 : 1,
@@ -87,18 +91,20 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
     <AccordionSection
       isOpen={isOpen}
       onToggle={onToggle}
+      sectionId={sectionId}
+      onToggleSection={onToggleSection}
       icon={<AudioWaveform size={18} />}
       title={dict.settings.appearance.controlButtons.visualizer}
     >
       <div className="col col-gap-5">
-        {/* Интерактивный предпросмотр аудио-визуализатора */}
+        {/* Interactive audio visualizer preview */}
         <VisualizerPreviewCard config={visualizerConfig} isVisible={isOpen} />
 
 
-        {/* Сетки всегда смонтированы (не прыгают при вкл/выкл);
-            при выкл. контролы сереют через lockedStyle + inert */}
+        {/* Grids always stay mounted (don't jump on toggle);
+            when disabled, controls dim via lockedStyle + inert */}
         <>
-            {/* Верхний ряд: палитра (широкая) + карточка включения */}
+            {/* Top row: palette (wide) + enable toggle card */}
             <div className="viz-grid-top">
               <div
                 style={{ ...optionCardStyle, padding: "8px 12px", gap: "var(--space-3)", ...lockedStyle }}
@@ -167,7 +173,7 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
                 </div>
               </div>
 
-              {/* Карточка переключения: кликабельная иконка вкл/выкл */}
+              {/* Toggle card: clickable on/off icon */}
               <div style={{ ...optionCardStyle, alignItems: "center", justifyContent: "center", height: "100%", boxSizing: "border-box", padding: "6px 10px" }} className="theme-card">
                 <button
                   type="button"
@@ -184,7 +190,7 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
               </div>
             </div>
 
-            {/* Нижний ряд: расположение (уже) + стили (шире) */}
+            {/* Bottom row: placement (narrower) + styles (wider) */}
             <div
               className="viz-grid-main"
               style={lockedStyle}
@@ -255,8 +261,8 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
               </div>
             </div>
 
-            {/* {dict.settings.appearance.visualizer.height}: всегда смонтирована (не прыгает окно),
-                активна только для расположения над таймлайном */}
+            {/* {dict.settings.appearance.visualizer.height}: always mounted (window doesn't jump),
+                active only for the above-timeline placement */}
             {(() => {
               const hMin = 14;
               const hMax = 36;
@@ -326,4 +332,4 @@ export const VisualizerSettingsSection: React.FC<VisualizerSettingsSectionProps>
       </div>
     </AccordionSection>
   );
-};
+});

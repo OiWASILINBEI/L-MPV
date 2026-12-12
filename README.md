@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-2.8.2-blueviolet?style=for-the-badge" alt="Version 2.8.2">
+  <img src="https://img.shields.io/badge/Version-2.8.3-blueviolet?style=for-the-badge" alt="Version 2.8.3">
   <a href="https://github.com/Menely/L-MPV/releases"><img src="https://img.shields.io/github/downloads/Menely/L-MPV/total?style=for-the-badge&logo=github&logoColor=white&label=Downloads" alt="Downloads"></a>
   <a href="https://t.me/+_ngzHkrUNZs5YzQ6"><img src="https://img.shields.io/badge/Telegram-Channel-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Channel"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
@@ -52,6 +52,10 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
 - **[mpv-AnimeJaNai](https://github.com/the-database/mpv-AnimeJaNai)** & **[the-database](https://github.com/the-database)** — For the `vf_animejanai` video filter and real-time neural 4K upscaling implementation.
 - **[Tauri](https://tauri.app/)** ([GitHub](https://github.com/tauri-apps/tauri)) — For the lightweight and performant framework powered by Rust and modern web technologies.
 - **[dnd-kit](https://dndkit.com/)** ([GitHub](https://github.com/clauderic/dnd-kit)) — For the flexible and reliable Drag & Drop toolkit for React.
+- **[MediaInfo (MediaInfoLib)](https://mediaarea.net/MediaInfo)** ([GitHub](https://github.com/MediaArea/MediaInfoLib)) — For accurate media container and stream inspection via `mediainfo.dll`.
+- **[FFmpeg](https://ffmpeg.org/)** ([gyan.dev builds](https://www.gyan.dev/ffmpeg/builds/)) — For audio and subtitle stream extraction and container conversion.
+- **[Lucide](https://lucide.dev/)** ([GitHub](https://github.com/lucide-icons/lucide)) — For the crisp vector icon set (`lucide-react`).
+- **[Motion](https://motion.dev/)** ([GitHub](https://github.com/motiondivision/motion)) — For smooth declarative UI animations (`motion`).
 
 ---
 
@@ -312,7 +316,7 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
 - **Speech Tokenizer & Tempo Metrics (Intl.Segmenter):** Text segmentation with native support for spaceless CJK languages (Japanese, Chinese), automated ISO 639 to BCP-47 locale normalization, real-time speech rate analysis (WPM — words per minute, CPS — characters per second), and color-coded speech tempo badges in the ASS inspector (relaxed, brisk, rapid).
 - **Subtitle and Sign Rendering:** Rendering of stylized ASS/SSA subtitles, karaoke animations, and on-screen signs:
   - *Video-frame placement*: Subtitle margin settings keep rendering aligned with the video frame.
-  - *Author styling*: `sub-ass-override=no` is the default; UI avoidance temporarily enables positioning without forcing replacement fonts or colors. Explicit ASS coordinates (`\pos`/`\move`) are preserved and may overlap the controls;
+  - *Author styling*: `sub-ass-override=yes` is set once at startup; UI avoidance only shifts `sub-pos` (soft update, no renderer resets) without forcing replacement fonts or colors. Explicit ASS coordinates (`\pos`/`\move`) are preserved and may overlap the controls;
   - *UI avoidance*: ordinary text subtitles move above the visible controls using the selected style (Modern, Classic, Capsule), UI scale and window size; the previous position is restored when controls hide;
   - *Subpixel Precision & Typography (`sub-ass-hinting=none`, `sub-ass-shaper=harfbuzz`, `embeddedfonts=yes`)*: Unlocks HarfBuzz OpenType shaping, loads embedded MKV fonts, and disables FreeType hinting for subtitle rendering;
   - *Aspect Protection (`stretch-image-subs-to-screen=no`)*: Prevents PGS and VobSub bitmap subtitles from stretching during aspect ratio adjustments.
@@ -518,13 +522,14 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
 <details>
 <summary><b>💻 System Components, Diagnostics & Windows Integration</b></summary>
 
-- **System overview:** Player specifications, cache and Windows integrations use a shared accordion. The cache table shows folder paths, sizes and file counts, with cleanup for individual categories or all caches. Click a path to copy it. The chart uses separated rounded segments in the Capsule player style and a continuous ring in the other styles. Diagnostics are preloaded and can be refreshed or copied as a report.
+- **System overview:** Player specifications (including OS, AI runtime/SM compatibility, and storage meter), cache and Windows integrations use modular diagnostic cards and quick-folder actions. The cache table shows folder paths, sizes and file counts, with cleanup for individual categories or all caches. Click a path to copy it. The chart uses separated rounded segments in the Capsule player style and a continuous ring in the other styles. Diagnostics are preloaded and can be refreshed or copied as a report.
 - **Neural Inference Monitoring (AnimeJaNai / aji):** Accurately surfaces installed runtimes (`TensorRT 11`, `DirectML`, `aji v0.25.0`), along with ONNX model and compiled `.engine` counters, avoiding false "Not installed" noise.
 - **Hardware Acceleration (GPU):** Displays detected graphics hardware, dedicated video memory (VRAM), and compute microarchitecture (`sm120`, `sm89`, `sm86`, etc.).
-- **Windows File Associations:** One-click registration for video and audio formats in the Windows Registry, safe unlinking, and shortcut to Windows Default Apps settings.
+- **Windows File Associations:** Safe one-click registration via `OpenWithProgids` and `Capabilities` without overwriting existing user defaults, safe unlinking, and shortcut to Windows Default Apps settings.
 - **Explorer Context Menu:** Integrates “L-MPV MediaInfo” into the Windows Explorer right-click context menu for media analysis without launching playback.
 - **Windows SMTC & Media Keys:** Supports hardware media keys (Play, Pause, Next, Previous) and the Windows 10/11 media overlay with track title, artist, and embedded cover art extracted from file tags.
 - **Configurable Logging with Fallback:** Choose where logs are saved in System settings (portable folder, `AppData\Local`, or a custom directory). When a folder is not writable, the UI shows the cause and recommendation while falling back to a writable directory.
+- **Local Analytics Dashboard:** The System tab includes an on-device Analytics section (no network telemetry) showing playback KPIs, 7/14/30-day activity and time-of-day charts, interactive donut charts for resolutions and video codecs, GPU vs CPU decode and AI-upscale usage bars, format/top-media tables, JSON export, pause toggle, and reset.
 - **Support Report Generation:** “Copy Report” creates a clean, structured diagnostic report including paths, versions, and hardware specs ready for GitHub Issues.
 - **Collapsible Windows integration:** File associations and the Explorer context menu have separate collapsible sections. The menu status refreshes on opening and with Refresh, including changes made outside the player.
 - **Operation log:** Appears when there are results or errors and can be collapsed.
@@ -552,7 +557,7 @@ The creation and ongoing evolution of **L-MPV** have been made possible thanks t
 - **Interactive Stream Filter Tabs (Quick Filter):** Filter tracks (*"All"*, *"General"*, *"Video"*, *"Audio"*, *"Subtitles"*, *"Chapters"*) with informative stream count badges and 6px rounded pills matching the design system.
 - **Collapsible Stream Accordions:** Collapse or expand individual streams or all at once ("Expand/Collapse All"), with auto-expansion during `Ctrl+F` search.
 - **Native Drag-and-Drop:** Drop any media file straight into the open MediaInfo window with a translucent overlay (`FileUp`) for analysis.
-- **Compact overlay (`I`):** Three tabs — Summary, Rendering and Tracks — selected by clicking or pressing `1` / `2` / `3`. Rendering shows process/system CPU and RAM, high-precision GPU and VRAM metrics (dynamic DXGI polling identifying the active L-MPV rendering adapter, supporting discrete dGPUs and integrated iGPUs/APUs by aggregating local and shared non-local memory), decoder, color, display refresh rate and A/V sync. Metric availability depends on the system and file; GPU utilization is not measured. Tracks lets you select audio and subtitles, disable the active track by clicking it again, and jump to chapters. The Summary video bitrate graph is smoothed, may fall back to metadata; it is not a raw packet measurement.
+- **Compact overlay (`I`):** Three tabs — Summary, Rendering and Tracks — selected by clicking or pressing `1` / `2` / `3`. Summary displays true coded stream dimensions alongside the bitrate Sparkline graph (smoothed, may fall back to metadata). Rendering shows process/system CPU and RAM, high-precision GPU and VRAM metrics (dynamic DXGI polling identifying the active L-MPV rendering adapter, supporting discrete dGPUs and integrated iGPUs/APUs by aggregating local and shared non-local memory), decoder, color, display refresh rate and A/V sync. Metric availability depends on the system and file; GPU utilization is not measured. Tracks lets you select audio and subtitles, disable the active track by clicking it again, and jump to chapters.
 - **Productivity Features:** Property search with highlighting (`Ctrl+F`), export to `.txt`, copy to clipboard, and bilingual interface (EN/RU). Action buttons feature clean minimalist vector icons without redundant borders or text.
 
 </details>
@@ -790,6 +795,7 @@ The installer is written to `src-tauri/target/release/bundle/nsis/`. Tauri may d
 
 ```powershell
 npm run build
+npm run test:motion
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
@@ -838,4 +844,15 @@ Join our Telegram channels and community groups: <br>
 
 ## 📄 License
 
-This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. For complete terms and conditions, refer to the [LICENSE](./LICENSE) file.
+This project is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. For complete terms and conditions, refer to the [LICENSE](./LICENSE) file.
+
+### Third-Party Components & Licenses
+
+- **libmpv (`libmpv-2.dll`)**: core `mpv` source code is licensed under **LGPL-2.1-or-later**; the bundled `mpv-winbuild` Windows DLL includes GPL-enabled dependencies and is distributed under GPL terms. See [licenses/libmpv-LICENSE.txt](./licenses/libmpv-LICENSE.txt).
+- **FFmpeg (`ffmpeg.exe`)**: the bundled `gyan.dev essentials_build` binary is built with `--enable-gpl --enable-version3` and distributed under **GPL-3.0-or-later**. See [licenses/FFmpeg-LICENSE.txt](./licenses/FFmpeg-LICENSE.txt).
+- **MediaInfo (`mediainfo.dll`)**: **BSD-2-Clause** (*This product uses MediaInfo library, Copyright (c) 2002-2025 MediaArea.net SARL*). See [licenses/MediaInfo-LICENSE.txt](./licenses/MediaInfo-LICENSE.txt).
+- **Lucide (`lucide-react`)**: **ISC** (with **MIT** for Feather-derived icons). See [licenses/Lucide-LICENSE.txt](./licenses/Lucide-LICENSE.txt).
+- **Motion (`motion`)**: **MIT**. See [licenses/Motion-LICENSE.txt](./licenses/Motion-LICENSE.txt).
+- **dnd-kit (`@dnd-kit/*`)**: **MIT**. See [licenses/dnd-kit-LICENSE.txt](./licenses/dnd-kit-LICENSE.txt).
+
+Both the main [LICENSE](./LICENSE) file and the [licenses/](./licenses) folder are included in the root of every release package and installation directory.

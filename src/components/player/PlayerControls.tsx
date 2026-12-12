@@ -3,22 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { usePlayerState } from "../../contexts/PlayerStateContext";
 import { AnimatePresence } from "motion/react";
 import { useControlPopover } from "./controls/useControlPopover";
+import { useControlBarSettings } from "../../hooks/useControlBarSettings";
 import { ControlsVisibilityContext } from "./controls/ControlsVisibilityContext";
 import { useTranslation } from "../../i18n/LanguageContext";
 import { showOsd } from "../../hooks/useOsd";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Undo,
-  Redo,
-  SkipBack,
-  SkipForward,
-  AudioLines,
   Info,
-  Camera,
-  ListVideo,
   FastForward,
   FileText,
-  AudioWaveform,
   MoreHorizontal,
 } from "lucide-react";
 import { Timeline } from "./Timeline";
@@ -35,24 +28,21 @@ import {
 import {
   getSavedSeekStepSeconds,
   getSavedSkipOpeningSeconds,
+  SEEK_INDICATOR_EVENT,
   triggerSeekIndicator,
+  type SeekActionDetail,
 } from "../../utils/seekUtils";
 import { getCustomHotkeys } from "../../utils/hotkeyUtils";
 import {
-  TimeDisplayPosition,
-  getSavedTimePosition,
-} from "../../utils/timePositionUtils";
+  subscribeScreenshotEffect,
+  subscribeScreenshotReceive,
+  triggerScreenshotEffect,
+} from "../../utils/screenshotFeedback";
 import {
-  TimeFormatMode,
-  getSavedTimeFormat,
   saveTimeFormat,
   getNextTimeFormat,
   getTimeFormatOptions,
 } from "../../utils/timeFormatUtils";
-import {
-  ControlBarStyle,
-  getSavedControlBarStyle,
-} from "../../theme/controlBarStyle";
 import { getPlayerTheme, type PlayerTheme } from "../../theme/liquidGlass/preferences";
 import {
   type UtilityButtonId,
@@ -78,8 +68,15 @@ import {
   RepeatMorphIcon,
   SubtitlesMorphIcon,
   ShuffleMorphIcon,
+  CameraShutterMorphIcon,
+  SeekStepMorphIcon,
+  SkipTrackMorphIcon,
+  AudioLinesMorphIcon,
+  VisualizerMorphIcon,
+  PlaylistMorphIcon,
 } from "./controls";
 import { RefreshMorphIcon } from "../common/RefreshMorphIcon";
+import { RollingDigits } from "../common/RollingDigits";
 
 const TRACK_DOWNLOAD_SPINNER_STYLE: React.CSSProperties = {
   flexShrink: 0,
@@ -153,7 +150,7 @@ export function PlayerControls({
   const speedPopoverRef = useRef<HTMLDivElement | null>(null);
   const speedButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  // Закрытие активного поповера по Escape
+  // Close active popover on Escape
   useEffect(() => {
     if (!activePopover) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -169,16 +166,23 @@ export function PlayerControls({
 
   const [repeatMode, setRepeatMode] = useState<0 | 1 | 2>(0); // 0=None, 1=File, 2=Playlist
   const [shuffleTrigger, setShuffleTrigger] = useState(0);
+  const [screenshotTrigger, setScreenshotTrigger] = useState(0);
+  const [screenshotReceiveTrigger, setScreenshotReceiveTrigger] = useState(0);
+  const [seekBackTrigger, setSeekBackTrigger] = useState(0);
+  const [seekForwardTrigger, setSeekForwardTrigger] = useState(0);
+  const [prevTrackTrigger, setPrevTrackTrigger] = useState(0);
+  const [nextTrackTrigger, setNextTrackTrigger] = useState(0);
+  const [visualizerTrigger, setVisualizerTrigger] = useState(0);
 
-  const [showTrackNames, setShowTrackNames] = useState<boolean>(() => {
-    const saved = localStorage.getItem('l-mpv-show-track-names');
-    return saved !== null ? saved === 'true' : true;
-  });
-
-  const [visibleButtons, setVisibleButtons] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem('l-mpv-visible-buttons');
-    if (saved) return JSON.parse(saved);
-    return {
+  const {
+    showTrackNames,
+    visibleButtons,
+    timePosition,
+    timeFormat,
+    setTimeFormat,
+    controlBarStyle,
+  } = useControlBarSettings({
+    defaultVisibleButtons: {
       repeat: false,
       shuffle: false,
       alwaysOnTop: true,
@@ -190,7 +194,7 @@ export function PlayerControls({
       fullscreen: true,
       skipOpening: true,
       seekButtons: true,
-    };
+    },
   });
 
   const [visualizerConfig, setVisualizerConfig] = useState<VisualizerConfig>(() => getVisualizerConfig());
@@ -202,12 +206,7 @@ export function PlayerControls({
   const [seekStepSeconds, setSeekStepSeconds] = useState<number>(() => getSavedSeekStepSeconds());
 
   const [hotkeys, setHotkeys] = useState<Record<string, string[]>>(() => getCustomHotkeys());
-  const [timePosition, setTimePosition] = useState<TimeDisplayPosition>(() => getSavedTimePosition());
-  const [timeFormat, setTimeFormat] = useState<TimeFormatMode>(() => getSavedTimeFormat());
   const [playerTheme, setPlayerThemeState] = useState<PlayerTheme>(() => getPlayerTheme());
-  const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() =>
-    getSavedControlBarStyle(getPlayerTheme()),
-  );
   const [utilityCards, setUtilityCards] = useState<UtilityButtonId[][]>(() => getSavedUtilityCards());
 
 
@@ -219,22 +218,15 @@ export function PlayerControls({
     showOsd(dict.osd.timeFormat(option?.label || nextFormat), { icon: "clock" });
   }, [timeFormat, dict]);
 
-  // Синхронизация локальных настроек плеера (не зависит от активных поповеров)
+  // Sync remaining local settings (control-bar quintet lives in useControlBarSettings)
   useEffect(() => {
     const updateSetting = () => {
-      const saved = localStorage.getItem('l-mpv-show-track-names');
-      setShowTrackNames(saved !== null ? saved === 'true' : true);
-      const savedBtns = localStorage.getItem('l-mpv-visible-buttons');
-      if (savedBtns) setVisibleButtons(JSON.parse(savedBtns));
       setVisualizerConfig(getVisualizerConfig());
       setSkipOpeningSeconds(getSavedSkipOpeningSeconds());
       setSeekStepSeconds(getSavedSeekStepSeconds());
       setHotkeys(getCustomHotkeys());
-      setTimePosition(getSavedTimePosition());
-      setTimeFormat(getSavedTimeFormat());
       const activeTheme = getPlayerTheme();
       setPlayerThemeState(activeTheme);
-      setControlBarStyle(getSavedControlBarStyle(activeTheme));
       setUtilityCards(getSavedUtilityCards());
     };
     window.addEventListener('l-mpv-settings-changed', updateSetting);
@@ -249,14 +241,14 @@ export function PlayerControls({
 
   const controlsPillRef = useRef<HTMLDivElement | null>(null);
 
-  // Адаптивная синхронизация высоты панели управления с нижними всплывающими окнами (плейлист, главы, инфо о медиа)
+  // Adaptive synchronization of control bar height with bottom popups (playlist, chapters, media info)
   useEffect(() => {
     const el = controlsPillRef.current;
     if (!el) return;
 
     const updateControlsOffset = () => {
-      // Базовый отступ обертки панели от нижней границы окна:
-      // В docked-режиме панель прижата ко дну (0px), в обычном режиме — 12px (8px на узких экранах)
+      // Base wrapper offset of the bar from the bottom window edge:
+      // In docked mode, bar is flush to the bottom (0px); in floating modes — 12px (8px on narrow screens)
       const wrapper = el.parentElement;
       let bottomBase = controlBarStyle === "docked" ? 0 : 12;
       if (wrapper) {
@@ -266,9 +258,9 @@ export function PlayerControls({
         }
       }
 
-      // Полная высота блока управления с учетом визуализатора над таймлайном
+      // Total control block height including visualizer above timeline
       const controlsHeight = el.offsetHeight;
-      // Зазор между панелью управления и всплывающими окнами (совпадает с 14px поповера дорожек)
+      // Gap between control bar and popups (matches track popover's 14px)
       const GAP = 14;
        const controlsTop = Math.round(bottomBase + controlsHeight);
        const totalBottom = Math.max(76, controlsTop + GAP);
@@ -304,7 +296,7 @@ export function PlayerControls({
     };
   }, [controlBarStyle]);
 
-  // Универсальное переключение всплывающего окна дорожек
+  // Universal track popover toggle
   const toggleTrackPopover = useCallback(
     (type: "audio" | "sub") => {
       if (activePopover === type) {
@@ -319,7 +311,7 @@ export function PlayerControls({
     [activePopover, closePopover, showMediaInfo, onToggleMediaInfo, onCloseChapters, loadTracks, openPopover]
   );
 
-  // Обработка внешних событий переключения поповеров дорожек
+  // Handle external track popover toggle events
   useEffect(() => {
     const handleTogglePopover = (e: Event) => {
       const type = (e as CustomEvent).detail?.type;
@@ -370,14 +362,14 @@ export function PlayerControls({
   const activeTrackItemRef = useRef<HTMLButtonElement | null>(null);
   const hasScrolledPopoverRef = useRef<string | null>(null);
 
-  // ─── Автоскролл к активной дорожке при открытии поповера ──
+  // ─── Auto-scroll to active track when opening popover ────
   useEffect(() => {
     if (!activePopover) {
       hasScrolledPopoverRef.current = null;
       return;
     }
-    // Скроллим к активной дорожке строго один раз при открытии конкретного меню,
-    // чтобы ручное листание пользователем не сбрасывалось наверх
+    // Scroll to the active track strictly once per menu open,
+    // so manual user scrolling is not reset back to the top
     if (hasScrolledPopoverRef.current === activePopover) {
       return;
     }
@@ -390,12 +382,12 @@ export function PlayerControls({
     return () => cancelAnimationFrame(rafId);
   }, [activePopover, tracks]);
 
-  // ─── Закрытие всплывающих меню при клике вне ──────
+  // ─── Close popovers on outside click ─────────────────────
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest('#btn-audio-tracks, #btn-sub-tracks, #btn-playback-speed, #btn-controls-more')) {
-        return; // Кнопки сами управляют закрытием (toggle)
+        return; // Buttons manage toggling themselves
       }
       const isInsideTrackPopover = popoverRef.current?.contains(target);
       const isInsideSpeedPopover = speedPopoverRef.current?.contains(target);
@@ -423,7 +415,7 @@ export function PlayerControls({
     };
   }, [activePopover, closePopover]);
 
-  // ─── Закрытие поповеров при открытии внешних окон ──
+  // ─── Close popovers when opening external windows ───────
   useEffect(() => {
     if (showMediaInfo || showChapters) {
       closePopover(true);
@@ -431,7 +423,7 @@ export function PlayerControls({
   }, [showMediaInfo, showChapters, closePopover]);
 
 
-  // Обработка кликов по иконкам аудио и субтитров: ЛКМ — смена дорожки, ПКМ — меню
+  // Handle clicks on audio and subtitle icons: LMB — switch track, RMB — popover menu
   const handleTrackButtonClick = useCallback(
     (type: "audio" | "sub", mouseBtn: "MouseLeft" | "MouseRight") => {
       const isAudio = type === "audio";
@@ -478,6 +470,7 @@ export function PlayerControls({
   }, [dict.osd.nowPlaying]);
 
   const handlePlaylistPrev = useCallback(async () => {
+    setPrevTrackTrigger((prev) => prev + 1);
     try {
       await invoke("playlist_prev");
       showNowPlayingOsd();
@@ -487,6 +480,7 @@ export function PlayerControls({
   }, [showNowPlayingOsd]);
 
   const handlePlaylistNext = useCallback(async () => {
+    setNextTrackTrigger((prev) => prev + 1);
     try {
       await invoke("playlist_next");
       showNowPlayingOsd();
@@ -500,11 +494,25 @@ export function PlayerControls({
   const handleTakeScreenshot = useCallback(async () => {
     try {
       await invoke("take_screenshot");
+      triggerScreenshotEffect("save");
       showOsd(dict.osd.frameSaved, { icon: "screenshot" });
     } catch {
       showOsd(dict.osd.frameError, { isError: true });
     }
   }, [dict]);
+
+  useEffect(() => {
+    const unsubEffect = subscribeScreenshotEffect(() => {
+      setScreenshotTrigger((prev) => prev + 1);
+    });
+    const unsubReceive = subscribeScreenshotReceive(() => {
+      setScreenshotReceiveTrigger((prev) => prev + 1);
+    });
+    return () => {
+      unsubEffect();
+      unsubReceive();
+    };
+  }, []);
 
   const handleToggleRepeat = useCallback(async () => {
     const nextMode = (repeatMode + 1) % 3 as 0 | 1 | 2;
@@ -512,19 +520,19 @@ export function PlayerControls({
     const repeatLabel = nextMode === 0 ? dict.controls.repeatOff
       : nextMode === 1 ? dict.controls.repeatOne : dict.controls.repeatAll;
     try {
-      // Единая команда: оба свойства выставляются вместе, иначе после
-      // «повтор плейлиста» переход в «повтор файла» оставил бы оба режима.
+      // Single command: both properties are set together, otherwise after
+      // "repeat playlist", switching to "repeat file" would leave both active.
       await invoke("set_repeat_mode", { mode: nextMode });
       showOsd(repeatLabel, { durationMs: 1200, icon: "repeat" });
     } catch (e) {
       console.error(e);
-      // Откат локального состояния: иначе иконка расходится с mpv.
+      // Roll back local state so the icon doesn't diverge from mpv.
       setRepeatMode(repeatMode);
     }
   }, [repeatMode, dict.controls.repeatOff, dict.controls.repeatOne, dict.controls.repeatAll]);
 
-  // Синхронизация режима повтора с mpv при старте (значение могло прийти
-  // из ПКМ-меню или дефолта mpv до монтирования панели).
+  // Sync repeat mode with mpv on startup (value may have arrived
+  // from RMB menu or mpv default before the bar mounted).
   useEffect(() => {
     let cancelled = false;
     invoke<number>("get_repeat_mode")
@@ -537,6 +545,19 @@ export function PlayerControls({
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    const handleSeekAction = (e: Event) => {
+      const detail = (e as CustomEvent<SeekActionDetail>).detail;
+      if (detail?.direction === "left") {
+        setSeekBackTrigger((prev) => prev + 1);
+      } else if (detail?.direction === "right") {
+        setSeekForwardTrigger((prev) => prev + 1);
+      }
+    };
+    window.addEventListener(SEEK_INDICATOR_EVENT, handleSeekAction);
+    return () => window.removeEventListener(SEEK_INDICATOR_EVENT, handleSeekAction);
   }, []);
 
   useEffect(() => {
@@ -635,7 +656,7 @@ export function PlayerControls({
           ? {
               id: "visualizer",
               label: dict.controls.visualizer,
-              icon: <AudioWaveform size={18} />,
+              icon: <VisualizerMorphIcon active={visualizerConfig.enabled} triggerKey={visualizerTrigger} size={18} />,
               priority: "low",
               onSelect: handleToggleVisualizer,
               active: visualizerConfig.enabled,
@@ -646,7 +667,7 @@ export function PlayerControls({
           ? {
               id: "screenshot",
               label: dict.controls.screenshot,
-              icon: <Camera size={18} />,
+              icon: <CameraShutterMorphIcon triggerKey={screenshotTrigger} receiveKey={screenshotReceiveTrigger} size={18} />,
               priority: "low",
               onSelect: handleTakeScreenshot,
             }
@@ -667,7 +688,7 @@ export function PlayerControls({
           ? {
               id: "playlist",
               label: dict.controls.playlist,
-              icon: <ListVideo size={18} />,
+              icon: <PlaylistMorphIcon open={isPlaylistOpen} size={18} />,
               priority: "medium",
               onSelect: () => setIsPlaylistOpen(!isPlaylistOpen),
               active: isPlaylistOpen,
@@ -700,17 +721,17 @@ export function PlayerControls({
       priority: "low" as const, onSelect: handleShuffle,
     }] : []),
     ...orderedUtilityOverflow.filter((a) => a.priority === "low"),
-    { id: "previous", label: dict.controls.prev, icon: <SkipBack size={18} />,
+    { id: "previous", label: dict.controls.prev, icon: <SkipTrackMorphIcon direction="prev" triggerKey={prevTrackTrigger} size={18} />,
       priority: "medium", onSelect: handlePlaylistPrev },
-    { id: "next", label: dict.controls.next, icon: <SkipForward size={18} />,
+    { id: "next", label: dict.controls.next, icon: <SkipTrackMorphIcon direction="next" triggerKey={nextTrackTrigger} size={18} />,
       priority: "medium", onSelect: handlePlaylistNext },
     ...orderedUtilityOverflow.filter((a) => a.priority === "medium"),
-    { id: "audio", label: dict.controls.audioTracks, icon: <AudioLines size={18} />,
+    { id: "audio", label: dict.controls.audioTracks, icon: <AudioLinesMorphIcon open={activePopover === "audio"} trackKey={activeAudioTrack?.id ?? null} size={18} />,
       priority: "audio", onSelect: () => toggleTrackPopover("audio") },
     ...(visibleButtons.seekButtons !== false ? [
-      { id: "seek-back", label: dict.controls.seekBackward(seekStepSeconds), icon: <Undo size={18} />,
+      { id: "seek-back", label: dict.controls.seekBackward(seekStepSeconds), icon: <SeekStepMorphIcon direction="back" triggerKey={seekBackTrigger} size={18} />,
         priority: "compact" as const, onSelect: () => { handleSeek(-seekStepSeconds); triggerSeekIndicator("left", seekStepSeconds); } },
-      { id: "seek-forward", label: dict.controls.seekForward(seekStepSeconds), icon: <Redo size={18} />,
+      { id: "seek-forward", label: dict.controls.seekForward(seekStepSeconds), icon: <SeekStepMorphIcon direction="forward" triggerKey={seekForwardTrigger} size={18} />,
         priority: "compact" as const, onSelect: () => { handleSeek(seekStepSeconds); triggerSeekIndicator("right", seekStepSeconds); } },
     ] : []),
   ];
@@ -822,7 +843,7 @@ export function PlayerControls({
         ariaLabel: isAudioDownloading
           ? dict.controls.downloadingAudio
           : dict.controls.audioTracks,
-        icon: <AudioLines size={18} />,
+        icon: <AudioLinesMorphIcon open={activePopover === "audio"} trackKey={activeAudioTrack?.id ?? null} size={18} />,
       },
       {
         type: "sub" as const,
@@ -900,7 +921,7 @@ export function PlayerControls({
         />
       </div>
       <span className="volume-slider__value">
-        {Math.round(volume)}%
+        <RollingDigits text={`${Math.round(volume)}%`} value={Math.round(volume)} />
       </span>
     </div>
   );
@@ -924,7 +945,7 @@ export function PlayerControls({
         id="btn-playlist-prev"
         aria-label={dict.controls.prev}
       >
-        <SkipBack size={18} />
+        <SkipTrackMorphIcon direction="prev" triggerKey={prevTrackTrigger} size={18} />
       </button>
 
       {visibleButtons.seekButtons !== false && (
@@ -937,7 +958,7 @@ export function PlayerControls({
           id="btn-seek-back"
           aria-label={dict.controls.seekBackward(seekStepSeconds)}
         >
-          <Undo size={18} />
+          <SeekStepMorphIcon direction="back" triggerKey={seekBackTrigger} size={18} />
         </button>
       )}
 
@@ -960,7 +981,7 @@ export function PlayerControls({
           id="btn-seek-forward"
           aria-label={dict.controls.seekForward(seekStepSeconds)}
         >
-          <Redo size={18} />
+          <SeekStepMorphIcon direction="forward" triggerKey={seekForwardTrigger} size={18} />
         </button>
       )}
 
@@ -970,7 +991,7 @@ export function PlayerControls({
         id="btn-playlist-next"
         aria-label={dict.controls.next}
       >
-        <SkipForward size={18} />
+        <SkipTrackMorphIcon direction="next" triggerKey={nextTrackTrigger} size={18} />
       </button>
 
       {visibleButtons.shuffle !== false && (
@@ -1086,8 +1107,10 @@ export function PlayerControls({
         title={dict.controls.speedHint || "Скорость: ЛКМ — сбросить на 1x, ПКМ — меню выбора, колесо — шаг 0.01x"}
         aria-label={`${dict.controls.speed || "Скорость"}: ${formatted}`}
       >
-        <SpeedIcon size={16} />
-        <span className="control-btn__label t-sub">{formatted}</span>
+        <SpeedIcon speed={currentSpeed} size={16} />
+        <span className="control-btn__label t-sub">
+          <RollingDigits text={formatted} value={currentSpeed} />
+        </span>
       </button>
     );
   };
@@ -1222,9 +1245,10 @@ export function PlayerControls({
               const updated = { ...visualizerConfig, mode: modes[nextIndex], enabled: true };
               setVisualizerConfig(updated);
               saveVisualizerConfig(updated);
+              setVisualizerTrigger((prev) => prev + 1);
             }}
           >
-            <AudioWaveform size={18} />
+            <VisualizerMorphIcon active={visualizerConfig.enabled} triggerKey={visualizerTrigger} size={18} />
           </button>
         ) : null;
       case "playlist":
@@ -1240,7 +1264,7 @@ export function PlayerControls({
             title={dict.controls.playlist}
             aria-label={dict.controls.playlist}
           >
-            <ListVideo size={18} />
+            <PlaylistMorphIcon open={isPlaylistOpen} size={18} />
           </button>
         ) : null;
       case "screenshot":
@@ -1253,7 +1277,7 @@ export function PlayerControls({
             title={dict.controls.screenshot}
             aria-label={dict.controls.screenshot}
           >
-            <Camera size={18} />
+            <CameraShutterMorphIcon triggerKey={screenshotTrigger} receiveKey={screenshotReceiveTrigger} size={18} />
           </button>
         ) : null;
       case "fullscreen":
@@ -1299,9 +1323,9 @@ export function PlayerControls({
   };
 
   const renderUtilityIslands = (toolbarRightTimeNode?: React.ReactNode) => {
-    // Если кнопка скорости не закреплена в настройках, но временно отображается (скорость != 1.0x
-    // или открыто меню скорости), в стиле «Капсула» она выносится в самостоятельную карточку,
-    // а не подмешивается внутрь общей карточки утилит.
+    // If speed button is not pinned in settings, but temporarily visible (speed != 1.0x
+    // or speed popover open), in "Capsule" style it renders as a standalone island card
+    // rather than mixing into the shared utilities card.
     const isAutoStandaloneSpeed = visibleButtons.speed !== true && isSpeedButtonShown();
     const speedCardNode = isAutoStandaloneSpeed ? (
       <div key="utility-island-auto-speed" className="controls-island controls-island--speed">

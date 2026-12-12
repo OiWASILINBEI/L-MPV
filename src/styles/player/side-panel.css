@@ -1,4 +1,4 @@
-/* ─── Боковая панель (главы) ─────────────────────────── */
+/* ─── Side Panel (Chapters) ───────────────────────────── */
 .side-panel {
   position: absolute;
   top: 0;
@@ -150,4 +150,11 @@ html[data-glow="off"] .side-panel__item--active svg {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-panel,
+  .side-panel--closing {
+    animation: none !important;
+  }
 }

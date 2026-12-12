@@ -9,9 +9,9 @@ interface MarkdownRendererProps {
 }
 
 /**
- * Парсер и рендерер фрагментов Markdown с поддержкой типографики плеера L-MPV.
- * Безопасно рендерит разметку в нативные React-компоненты без dangerouslySetInnerHTML.
- * Все внешние ссылки и изображения открываются в системном браузере через openUrl.
+ * Parser and renderer for Markdown fragments supporting L-MPV player typography.
+ * Safely renders markup into native React components without dangerouslySetInnerHTML.
+ * All external links and images open in the system browser via openUrl.
  */
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = "" }) => {
   const isRu = getEffectiveLocale() === "ru";
@@ -43,7 +43,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
   );
 };
 
-/* ─── Типы структурных блоков ────────────────────────── */
+/* ─── Structural Block Types ─────────────────────────── */
 
 type MarkdownBlock =
   | { type: "heading"; level: number; text: string }
@@ -57,9 +57,9 @@ type MarkdownBlock =
   | { type: "paragraph"; text: string };
 
 /**
- * Нормализация адреса изображения.
- * Преобразует ссылки GitHub вида https://github.com/owner/repo/blob/branch/path
- * в прямой адрес raw.githubusercontent.com/owner/repo/branch/path для загрузки бинарного изображения.
+ * Image URL normalization.
+ * Converts GitHub URLs like https://github.com/owner/repo/blob/branch/path
+ * into direct raw.githubusercontent.com/owner/repo/branch/path URLs for binary image loading.
  */
 export function normalizeImageUrl(src: string): string {
   if (!src) return "";
@@ -96,7 +96,7 @@ function parseHtmlImgAttrs(rawAttrs: string): HtmlImgAttrs {
 }
 
 /**
- * Разбиение сырого текста на массив блоков Markdown.
+ * Splits raw text into an array of Markdown blocks.
  */
 function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
@@ -107,19 +107,19 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Пустая строка
+    // Empty line
     if (!trimmed) {
       i++;
       continue;
     }
 
-    // Сворачиваемый блок (<details> ... </details>)
+    // Collapsible block (<details> ... </details>)
     const detailsMatch = trimmed.match(/^<details(\s+[^>]*)?>/i);
     if (detailsMatch) {
       const isDefaultOpen = /\bopen\b/i.test(detailsMatch[0]);
       const detailLines: string[] = [];
 
-      // Однострочный <details>...</details>
+      // Single-line <details>...</details>
       if (/<\/details>/i.test(trimmed)) {
         const withoutStart = trimmed.replace(/^<details(\s+[^>]*)?>/i, "");
         const content = withoutStart.replace(/<\/details>/i, "");
@@ -165,7 +165,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // HTML-тег одиночного изображения на отдельной строке: <img ...>
+    // Standalone HTML image tag on its own line: <img ...>
     const htmlImgMatch = trimmed.match(/^<img\s+([^>]+)>/i);
     if (htmlImgMatch && trimmed.endsWith(">")) {
       const attrs = parseHtmlImgAttrs(htmlImgMatch[1]);
@@ -180,7 +180,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       }
     }
 
-    // Блок кода (```)
+    // Code block (```)
     if (trimmed.startsWith("```")) {
       const language = trimmed.slice(3).trim();
       const codeLines: string[] = [];
@@ -198,7 +198,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Заголовки (#..######)
+    // Headings (#..######)
     const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
     if (headingMatch) {
       blocks.push({
@@ -210,14 +210,14 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Горизонтальный разделитель (---, ***, ___)
+    // Horizontal rule (---, ***, ___)
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ type: "hr" });
       i++;
       continue;
     }
 
-    // Таблицы (| head | head | \n | --- | --- |)
+    // Tables (| head | head | \n | --- | --- |)
     if (
       trimmed.startsWith("|") &&
       trimmed.endsWith("|") &&
@@ -240,7 +240,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Цитата (> ...)
+    // Blockquote (> ...)
     if (trimmed.startsWith(">")) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith(">")) {
@@ -254,7 +254,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Одиночное изображение на строке (![alt](src)) или ссылка с изображением ([![alt](src)](href))
+    // Standalone image on a line (![alt](src)) or linked image ([![alt](src)](href))
     const linkedImgMatch = trimmed.match(/^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)$/);
     if (linkedImgMatch) {
       blocks.push({
@@ -278,7 +278,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Списки (- , * , + , 1. , чекбоксы - [ ] , - [x])
+    // Lists (- , * , + , 1. , checkboxes - [ ] , - [x])
     const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
     if (listMatch) {
       const isOrdered = /^\d+\./.test(listMatch[2]);
@@ -318,7 +318,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    // Обычный абзац текста
+    // Regular text paragraph
     const paragraphLines: string[] = [];
     while (
       i < lines.length &&
@@ -348,7 +348,7 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   return blocks;
 }
 
-/* ─── Компонент сворачиваемого блока (<details>) ──────────── */
+/* ─── Collapsible Block Component (<details>) ─────────────── */
 
 interface MarkdownDetailsProps {
   summary: string;
@@ -416,7 +416,7 @@ const MarkdownDetails: React.FC<MarkdownDetailsProps> = ({ summary, innerBlocks,
   );
 };
 
-/* ─── Компонент рендеринга блока ─────────────────────── */
+/* ─── Block Renderer Component ───────────────────────── */
 
 function RenderBlock({ block }: { block: MarkdownBlock }): React.ReactElement | null {
   switch (block.type) {
@@ -656,7 +656,7 @@ function RenderBlock({ block }: { block: MarkdownBlock }): React.ReactElement | 
   }
 };
 
-/* ─── Компонент картинки с поддержкой ссылок и безопасной загрузки ─── */
+/* ─── Image Component with Link & Safe Loading Support ───────────── */
 
 const MarkdownImage: React.FC<{ src: string; alt: string; linkUrl?: string }> = ({ src, alt, linkUrl }) => {
   const isRu = getEffectiveLocale() === "ru";
@@ -744,7 +744,7 @@ const MarkdownImage: React.FC<{ src: string; alt: string; linkUrl?: string }> = 
 };
 
 /**
- * Компонент рендеринга инлайн HTML-изображений (например, иконок в заголовках и списках).
+ * Renderer component for inline HTML images (e.g., icons in headings and lists).
  */
 const InlineHtmlImage: React.FC<{
   src: string;
@@ -786,7 +786,7 @@ const InlineHtmlImage: React.FC<{
   );
 };
 
-/* ─── Инлайн парсер и рендерер ───────────────────────── */
+/* ─── Inline Parser & Renderer ────────────────────────── */
 
 const renderLink = (url: string, label: string | React.ReactNode, key: string, hasIcon: boolean = true) => (
   <a
@@ -816,25 +816,25 @@ const renderLink = (url: string, label: string | React.ReactNode, key: string, h
   );
 
 /**
- * Рендерит инлайн форматирование (картинки, ссылки, автоссылки, жирный, курсив, kbd, код, зачеркивание).
+ * Renders inline formatting (images, links, autolinks, bold, italic, kbd, code, strikethrough).
  */
 const InlineContent: React.FC<{ text: string }> = ({ text }) => {
   if (!text) return null;
 
-  // 1: Ссылка с картинкой [![alt](img)](url)
-  // 2: Одиночное markdown-изображение ![alt](url)
-  // 3: HTML тег изображения <img ...>
-  // 4: HTML тег ссылки <a href="...">text</a>
-  // 5: Ссылка [label](url)
-  // 6: Авто-ссылка (https?://...)
-  // 7: Инлайн код `code`
-  // 8: Клавиатурная кнопка <kbd>key</kbd>
-  // 9: HTML перенос строки <br> или <br/>
-  // 10: HTML тег bold <b>...</b> или <strong>...</strong>
-  // 11: Жирный **bold** или __bold__
-  // 12: Зачеркнутый ~~strike~~
-  // 13: HTML тег italic <i>...</i> или <em>...</em>
-  // 14: Курсив *italic* или _italic_
+  // 1: Linked image [![alt](img)](url)
+  // 2: Standalone markdown image ![alt](url)
+  // 3: HTML image tag <img ...>
+  // 4: HTML link tag <a href="...">text</a>
+  // 5: Link [label](url)
+  // 6: Autolink (https?://...)
+  // 7: Inline code `code`
+  // 8: Keyboard key <kbd>key</kbd>
+  // 9: HTML line break <br> or <br/>
+  // 10: HTML bold tag <b>...</b> or <strong>...</strong>
+  // 11: Bold **bold** or __bold__
+  // 12: Strikethrough ~~strike~~
+  // 13: HTML italic tag <i>...</i> or <em>...</em>
+  // 14: Italic *italic* or _italic_
   const regex = /(\[\!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\))|(!\[([^\]]*)\]\(([^)]+)\))|(<img\s+([^>]+)>)|(<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>)|(\[([^\]]+)\]\(([^)]+)\))|((?:https?:\/\/)[^\s<]+[^<.,:;"')\]\s])|(`([^`]+)`)|(<kbd>([^<]+)<\/kbd>)|(<br\s*\/?>)|(<(?:b|strong)\b[^>]*>(.*?)<\/(?:b|strong)>)|(\*\*([^*]+)\*\*|(?<=\s|^|[^\w])__([^_]+)__(?=\s|$|[^\w]))|(~~([^~]+)~~)|(<(?:i|em)\b[^>]*>(.*?)<\/(?:i|em)>)|((?<=\s|^|[^\w])\*([^*]+)\*(?=\s|$|[^\w])|(?<=\s|^|[^\w])_([^_]+)_(?=\s|$|[^\w]))/gi;
 
   const elements: React.ReactNode[] = [];
@@ -844,7 +844,7 @@ const InlineContent: React.FC<{ text: string }> = ({ text }) => {
   while ((match = regex.exec(text)) !== null) {
     const matchIndex = match.index;
 
-    // Обычный текст перед найденным элементом
+    // Plain text before the matched element
     if (matchIndex> lastIndex) {
       elements.push(text.substring(lastIndex, matchIndex));
     }
@@ -972,7 +972,7 @@ const InlineContent: React.FC<{ text: string }> = ({ text }) => {
     lastIndex = regex.lastIndex;
   }
 
-  // Оставшийся хвост текста
+  // Remaining trailing text
   if (lastIndex < text.length) {
     elements.push(text.substring(lastIndex));
   }

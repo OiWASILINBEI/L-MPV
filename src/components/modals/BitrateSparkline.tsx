@@ -1,7 +1,7 @@
 import { memo, useId } from "react";
 
 interface BitrateSparklineProps {
-  /** История точек битрейта в бит/с. */
+  /** History of bitrate points in bps. */
   data: number[];
 }
 
@@ -9,8 +9,8 @@ const WIDTH = 80;
 const HEIGHT = 15;
 
 /**
- * Мемоизированный векторный SVG Sparkline-график колебаний битрейта.
- * Изолирован от частых ререндеров родительских компонентов воспроизведения.
+ * Memoized vector SVG Sparkline chart of bitrate fluctuations.
+ * Isolated from frequent re-renders of parent playback components.
  */
 export const BitrateSparkline = memo(function BitrateSparkline({
   data,
@@ -54,14 +54,16 @@ export const BitrateSparkline = memo(function BitrateSparkline({
           <stop offset="100%" stopColor="var(--accent, #6366f1)" stopOpacity="0.0" />
         </linearGradient>
       </defs>
-      <path d={areaD} fill={`url(#${gradientId})`} />
+      <path d={areaD} fill={`url(#${gradientId})`} className="media-info__sparkline-area" />
       <path
         d={pathD}
+        pathLength={1000}
         fill="none"
         stroke="var(--accent, #6366f1)"
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
+        className="media-info__sparkline-line"
       />
       <circle
         cx={lastPoint.x.toFixed(1)}

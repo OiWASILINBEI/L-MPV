@@ -1,6 +1,6 @@
-/* ─── Окно плейлиста: базовый вид (монолитное окно) ─────────────
-   Используется стилями «Модерн» и «Классический».
-   Стиль «Капсула» переопределяет оформление в playlist-capsule.css. */
+/* ─── Playlist Window: base view (monolithic window) ───────────────
+   Used by "Modern" and "Classic" styles.
+   "Capsule" style overrides appearance in playlist-capsule.css. */
 
 .playlist-drawer {
   position: fixed;
@@ -46,7 +46,7 @@
   transition: none !important;
 }
 
-/* ─── Левая граница для растягивания ширины ─────────────────── */
+/* ─── Left edge for width resizing ───────────────────────────── */
 .playlist-drawer__resize-handle {
   position: absolute;
   left: 0;
@@ -82,15 +82,15 @@
   height: 56px;
 }
 
-/* ─── Анимации прозрачностью (без замыливания шрифтов) ──────── */
+/* ─── Opacity animations (without font blurring) ──────────────── */
 
-/* ─── Шапка плейлиста ────────────────────────────────────────── */
+/* ─── Playlist header ────────────────────────────────────────── */
 .playlist-drawer__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: 10px 14px;
+  padding: 10px 10px 10px 14px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -111,16 +111,16 @@
 }
 
 .playlist-drawer__badge {
+  background: transparent;
+  border: none;
+  padding: 1px 0 0 0;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1.4;
-  padding: 0 8px;
-  background: var(--surface-level-3-hover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
+  transition: color var(--t-fast) var(--ease-smooth);
 }
 
 .playlist-drawer__header-actions {
@@ -140,7 +140,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-control);
+  border-radius: max(var(--radius-xs), calc(var(--radius-controls, 16px) - 11px));
   outline: none;
   transition: background-color var(--t-fast) var(--ease-smooth),
               color var(--t-fast) var(--ease-smooth),
@@ -173,7 +173,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-control);
+  border-radius: max(var(--radius-xs), calc(var(--radius-controls, 16px) - 11px));
   outline: none;
   transition: background-color var(--t-fast) var(--ease-smooth),
               color var(--t-fast) var(--ease-smooth),
@@ -182,14 +182,14 @@
 
 .playlist-drawer__close:hover {
   background: var(--action-hover-veil);
-  color: #ffffff;
+  color: var(--accent-text);
 }
 
 .playlist-drawer__close:active {
   transform: scale(0.92);
 }
 
-/* ─── Строка поиска ──────────────────────────────────────────── */
+/* ─── Search bar ─────────────────────────────────────────────── */
 .playlist-drawer__search {
   display: flex;
   align-items: center;
@@ -257,7 +257,7 @@
   color: var(--text-primary);
 }
 
-/* ─── Контейнер списка ───────────────────────────────────────── */
+/* ─── List container ─────────────────────────────────────────── */
 .playlist-drawer__content {
   flex: 1;
   min-height: 0;
@@ -298,7 +298,7 @@
   height: 0 !important;
 }
 
-/* ─── Строка элемента плейлиста ──────────────────────────────── */
+/* ─── Playlist item row ──────────────────────────────────────── */
 .playlist-item {
   position: relative;
   overflow: hidden;
@@ -329,7 +329,7 @@
   transform: scale(0.985);
 }
 
-/* Выбранный файл во всех стилях: без плашки, номер в неоновом кружке */
+/* Selected file across all styles: no badge background, number inside neon circle */
 .playlist-item--current {
   background: transparent !important;
   border-color: transparent !important;
@@ -365,9 +365,10 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-  transition: background-color var(--t-fast) var(--ease-smooth),
-              color var(--t-fast) var(--ease-smooth),
-              box-shadow var(--t-fast) var(--ease-smooth);
+  transform: scale(1);
+  transition: background-color 240ms var(--ease-decelerate, cubic-bezier(0.05, 0.7, 0.1, 1)),
+              color 220ms var(--ease-smooth),
+              transform 240ms var(--ease-spring-smooth);
 }
 
 .playlist-item--current .playlist-item__num {
@@ -379,6 +380,41 @@
   line-height: 1;
 }
 
+@keyframes playlistEqualizerFade {
+  from {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+html.no-animations .playlist-item,
+html.no-animations .playlist-item__num,
+html.no-animations .playlist-item__title,
+html.no-animations .playlist-item__icon {
+  transition: none !important;
+}
+
+html.no-animations .playlist-item--current .playing-equalizer-bars {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playlist-item,
+  .playlist-item__num,
+  .playlist-item__title,
+  .playlist-item__icon {
+    transition: none !important;
+  }
+
+  .playlist-item--current .playing-equalizer-bars {
+    animation: none !important;
+  }
+}
+
 .playlist-item__icon {
   width: 18px;
   min-width: 18px;
@@ -388,7 +424,7 @@
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  transition: color var(--t-fast) var(--ease-standard);
+  transition: color 200ms var(--ease-standard), transform 200ms var(--ease-decelerate, cubic-bezier(0.05, 0.7, 0.1, 1));
 }
 
 .playlist-item:hover .playlist-item__icon {
@@ -399,13 +435,70 @@
   color: var(--accent-text);
 }
 
+.playlist-item--current .playing-equalizer-bars {
+  animation: playlistEqualizerFade 220ms var(--ease-decelerate, cubic-bezier(0.05, 0.7, 0.1, 1)) both;
+}
+
 .playlist-item__watched-icon {
   color: var(--success-text);
   filter: drop-shadow(0 0 2px rgba(141, 203, 178, 0.35));
   flex-shrink: 0;
 }
 
-/* ─── Анимированный эквалайзер воспроизводимого файла ─── */
+.watched-check-icon--draw {
+  transform-origin: center;
+  animation: watchedCheckPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.watched-check-icon__stroke--draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: watchedCheckStrokeDraw 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes watchedCheckStrokeDraw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes watchedCheckPop {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+html.no-animations .watched-check-icon--draw,
+html.no-animations .watched-check-icon__stroke--draw {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watched-check-icon--draw,
+  .watched-check-icon__stroke--draw {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    transform: none !important;
+  }
+}
+
+/* ─── Animated equalizer for currently playing file ─────── */
 .playing-equalizer-bars {
   display: inline-flex;
   align-items: flex-end;
@@ -431,7 +524,7 @@
   will-change: transform;
 }
 
-/* Режим воспроизведения: непрерывная плавная пульсация */
+/* Playing mode: continuous smooth pulse */
 .playing-equalizer-bars--playing .playing-equalizer-bars__bar--1 {
   animation: equalizerBounce1 0.95s ease-in-out infinite alternate;
 }
@@ -444,7 +537,7 @@
   animation: equalizerBounce3 1.05s ease-in-out infinite alternate;
 }
 
-/* Режим паузы: спокойная фиксация высоты */
+/* Paused mode: calm fixed bar heights */
 .playing-equalizer-bars--paused .playing-equalizer-bars__bar--1 {
   transform: scaleY(0.38);
 }
@@ -483,6 +576,13 @@ html.no-animations .playing-equalizer-bars__bar {
   transition: none !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .playing-equalizer-bars__bar {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 .playlist-item--current .playing-equalizer-bars {
   color: var(--accent-text);
   filter: drop-shadow(0 0 4px var(--accent-glass, rgba(74, 222, 128, 0.35)));
@@ -504,7 +604,7 @@ html.no-animations .playing-equalizer-bars__bar {
   font-weight: 600;
 }
 
-/* ─── Watch Progress Bar (Netflix/YouTube стиль) ─── */
+/* ─── Watch Progress Bar (Netflix/YouTube style) ───────── */
 .playlist-item__progress-track {
   position: absolute;
   bottom: 0;

@@ -2,25 +2,25 @@ import React from "react";
 import { Check, Circle } from "lucide-react";
 
 export interface BackendOptionCardProps {
-  /** Отображаемое название движка (например, `DirectML` или `TensorRT (NVIDIA)`). */
+  /** Display name of the engine (e.g., `DirectML` or `TensorRT (NVIDIA)`). */
   title: string;
-  /** Описание назначения и совместимости движка. */
+  /** Description of the engine's purpose and compatibility. */
   description: string;
-  /** Выбран ли данный движок в текущих настройках. */
+  /** Whether this engine is selected in current settings. */
   isSelected: boolean;
-  /** Установлены ли библиотеки данного движка на диске. */
+  /** Whether this engine's libraries are installed on disk. */
   isInstalled: boolean;
-  /** Является ли данный движок рекомендуемым для текущей видеокарты. */
+  /** Whether this engine is recommended for the current GPU. */
   isRecommended: boolean;
-  /** Вариант цветовой окраски бейджа «Рекомендуется» (`success` — зелёный для TensorRT, `accent` — акцентный для DirectML). */
+  /** Color variant of the "Recommended" badge (`success` — green for TensorRT, `accent` — accent for DirectML). */
   recommendedVariant?: "success" | "accent";
-  /** Заблокирован ли выбор движка (например, TensorRT на картах без поддержки CUDA/RTX). */
+  /** Whether engine selection is disabled (e.g., TensorRT on GPUs without CUDA/RTX support). */
   disabled?: boolean;
-  /** Локализованный текст статуса «Установлен» / «Не установлен». */
+  /** Localized text for "Installed" / "Not installed" status. */
   statusText: string;
-  /** Локализованный текст бейджа «Рекомендуется». */
+  /** Localized text for "Recommended" badge. */
   recommendedText: string;
-  /** Обработчик клика по карточке. */
+  /** Card click handler. */
   onSelect: () => void;
 }
 
@@ -37,8 +37,8 @@ const BADGE_BASE_STYLE: React.CSSProperties = {
 };
 
 /**
- * Интерактивная карточка выбора бэкенда инференса нейросетей (DirectML / TensorRT).
- * Обеспечивает единую симметричную структуру заголовка, статусных бейджей и описания.
+ * Interactive card for selecting a neural inference backend (DirectML / TensorRT).
+ * Provides a unified symmetric structure for header, status badges, and description.
  */
 export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
   title,
@@ -60,10 +60,22 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
     .filter(Boolean)
     .join(" ");
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelect();
+    }
+  };
+
   return (
     <div
       className={tileClassName}
+      role="radio"
+      aria-checked={isSelected}
+      aria-disabled={disabled ? "true" : undefined}
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={handleKeyDown}
       style={{
         padding: "12px 14px",
         borderRadius: "var(--radius-card, 10px)",
@@ -77,7 +89,7 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
       }}
     >
       <div>
-        {/* Верхний ряд: Заголовок слева, Индикатор выбора справа */}
+        {/* Top row: Title on the left, Selection indicator on the right */}
         <div
           style={{
             display: "flex",
@@ -108,7 +120,7 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
           </div>
         </div>
 
-        {/* Второй ряд: Бейджи статуса установки и рекомендации */}
+        {/* Second row: Installation status and recommendation badges */}
         <div
           style={{
             display: "flex",
@@ -122,8 +134,8 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
             style={{
               ...BADGE_BASE_STYLE,
               background: isInstalled
-                ? "rgba(46, 204, 113, 0.16)"
-                : "rgba(241, 196, 15, 0.14)",
+                ? "var(--success-surface)"
+                : "var(--warning-surface)",
               color: isInstalled
                 ? "var(--success-text)"
                 : "var(--warning-text)",
@@ -138,7 +150,7 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
                 ...BADGE_BASE_STYLE,
                 background:
                   recommendedVariant === "success"
-                    ? "rgba(46, 204, 113, 0.16)"
+                    ? "var(--success-surface)"
                     : "var(--surface-accent-subtle)",
                 color:
                   recommendedVariant === "success"
@@ -152,7 +164,7 @@ export const BackendOptionCard: React.FC<BackendOptionCardProps> = React.memo(({
         </div>
       </div>
 
-      {/* Третий ряд: Описание возможностей бэкенда */}
+      {/* Third row: Backend capabilities description */}
       <p
         style={{
           fontSize: "var(--fs-xs)",

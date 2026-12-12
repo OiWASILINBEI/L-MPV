@@ -1,4 +1,4 @@
-/* ─── Модальное окно ─────────────────────────────────── */
+/* ─── Modal Window ─────────────────────────────────────── */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -10,8 +10,8 @@
   animation: fadeIn var(--t-pop) var(--ease-decelerate);
 }
 
-/* Окно настроек во всех темах и стилях занимает безопасную область строго между
-   верхним заголовком и нижней панелью управления с равными минимальными отступами */
+/* Across all themes and styles, the settings modal occupies the safe area strictly between
+   the top titlebar and bottom control bar with equal minimum margins */
 .modal-overlay.settings-modal-overlay {
   --settings-safe-gap: 10px;
   padding:
@@ -43,8 +43,8 @@
   box-shadow: var(--shadow-modal);
   overflow: hidden;
   transform-origin: center center;
-  transition: background 0.25s var(--ease-smooth),
-              box-shadow 0.25s var(--ease-smooth),
+  transition: background var(--t-panel) var(--ease-standard),
+              box-shadow var(--t-panel) var(--ease-standard),
               border-color var(--t-fast) var(--ease-smooth),
               border-radius var(--t-spring) var(--ease-spring-smooth);
 }
@@ -64,7 +64,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  padding: 12px 12px 12px 16px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -77,8 +77,8 @@
 }
 
 .modal__close {
-  width: 30px;
-  height: 30px;
+  width: var(--size-action, 32px);
+  height: var(--size-action, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -86,7 +86,7 @@
   border: none;
   color: var(--text-secondary);
   cursor: pointer;
-  border-radius: var(--radius-control);
+  border-radius: max(var(--radius-xs), calc(var(--radius-surface, 16px) - 13px));
   padding: 0;
   margin: 0;
   line-height: 1;
@@ -108,7 +108,7 @@
 
 .modal__close:hover {
   background: var(--action-hover-veil);
-  color: var(--text-primary);
+  color: var(--accent-text);
 }
 
 .modal__close:active {
@@ -124,7 +124,7 @@
   min-height: 0;
 }
 
-/* ─── Scroll-Driven Animation: Плавная тень шапки модального окна без JS (Chromium 115+) ─── */
+/* ─── Scroll-Driven Animation: Smooth modal header shadow without JS (Chromium 115+) ─── */
 @supports (animation-timeline: scroll()) {
   .modal {
     timeline-scope: --modal-body-scroll;
@@ -143,8 +143,8 @@
     animation-range: 0px 32px;
   }
 
-  /* В окне настроек (стили Модерн и Классический) тень элевации отключена,
-     чтобы под шапкой и вкладками не возникало затемнения при листании контента */
+  /* In the settings modal (Modern and Classic styles), elevation shadow is disabled
+     so no darkening appears beneath the header and tabs while scrolling content */
   .modal--settings .modal__header,
   .modal--settings .settings-tabs {
     animation: none !important;
@@ -161,8 +161,7 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent-text);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.01em;
   margin-bottom: var(--space-4);
 }
 
@@ -184,7 +183,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ─── Кнопки действий в модальных окнах ───────────────── */
+/* ─── Modal Action Buttons ─────────────────────────────── */
 .settings-action-btn {
   display: inline-flex;
   align-items: center;
@@ -244,15 +243,15 @@
 }
 
 .settings-action-btn--danger {
-  background: rgba(244, 67, 54, 0.08);
-  border-color: rgba(244, 67, 54, 0.25);
+  background: var(--danger-surface);
+  border-color: var(--danger-border);
   color: var(--danger-text);
 }
 
 .settings-action-btn--danger:hover:not(:disabled) {
-  background: rgba(244, 67, 54, 0.18);
-  border-color: rgba(244, 67, 54, 0.45);
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--danger-text) 18%, transparent);
+  border-color: var(--danger-text);
+  color: var(--danger-text);
   box-shadow: none;
 }
 
@@ -266,5 +265,13 @@
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay,
+  .modal__header,
+  .spin-animation {
+    animation: none !important;
   }
 }
