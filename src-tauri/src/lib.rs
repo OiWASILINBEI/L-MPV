@@ -116,6 +116,7 @@ pub fn run() {
             commands::complete_startup_playback,
             commands::startup_pending,
             commands::mpv_command,
+            commands::mpv_get_property_string,
             commands::toggle_pause,
             commands::set_pause,
             commands::seek,
