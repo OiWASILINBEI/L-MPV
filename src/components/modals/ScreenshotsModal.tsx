@@ -180,7 +180,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
   const loadSnapshot = useCallback(
     async (
       relPath: string,
-      opts?: { preserveSelection?: boolean; recursive?: boolean },
+      opts?: { preserveSelection?: boolean; recursive?: boolean; forceRefresh?: boolean },
     ) => {
       const seq = ++requestSeqRef.current;
       const recursive = opts?.recursive ?? false;
@@ -189,7 +189,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
       try {
         const result = await invoke<ScreenshotsFolderSnapshot>(
           "get_screenshots_folder_snapshot",
-          { relPath, recursive },
+          { relPath, recursive, forceRefresh: opts?.forceRefresh ?? false },
         );
         if (seq !== requestSeqRef.current || !mountedRef.current) return;
         setSnapshot(result);
@@ -246,6 +246,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
         void loadSnapshot(showAll ? "" : currentRelPath, {
           preserveSelection: true,
           recursive: showAll,
+          forceRefresh: true,
         });
       }, 280);
     };
@@ -367,6 +368,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
     void loadSnapshot(showAll ? "" : currentRelPath, {
       preserveSelection: true,
       recursive: showAll,
+      forceRefresh: true,
     });
   }, [currentRelPath, showAll, loadSnapshot]);
 
@@ -420,7 +422,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
         }
         if (!mountedRef.current) return;
         setSelectedPaths(new Set());
-        await loadSnapshot(showAll ? "" : currentRelPath, { recursive: showAll });
+        await loadSnapshot(showAll ? "" : currentRelPath, { recursive: showAll, forceRefresh: true });
       } catch (err) {
         showOsd(text.deleteError(String(err)), { isError: true });
       } finally {

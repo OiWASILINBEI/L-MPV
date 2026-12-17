@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::UNIX_EPOCH;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::State;
 
 const MAX_SCAN_DEPTH: usize = 8;
@@ -36,6 +37,19 @@ const PRUNE_EVERY_N_WRITES: u64 = 64;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CACHE_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Short-lived cache of the scanned folder tree. Switching folders in the
+/// gallery only needs the file list, so re-walking hundreds of directories on
+/// every click would add a visible delay.
+struct FolderTreeCache {
+    root: PathBuf,
+    created: Instant,
+    folders: Vec<ScreenshotFolderNode>,
+    truncated: bool,
+}
+
+const FOLDER_TREE_CACHE_TTL: Duration = Duration::from_secs(5);
+static FOLDER_TREE_CACHE: Mutex<Option<FolderTreeCache>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ScreenshotFolderNode {
@@ -943,18 +957,47 @@ pub async fn get_screenshots_folder_snapshot(
     state: State<'_, PlayerState>,
     rel_path: Option<String>,
     recursive: Option<bool>,
+    force_refresh: Option<bool>,
 ) -> Result<ScreenshotsFolderSnapshot, String> {
     let root = resolve_screenshots_root(&state)?;
     let requested = rel_path.unwrap_or_default();
     let is_recursive = recursive.unwrap_or(false);
 
     tauri::async_runtime::spawn_blocking(move || {
-        let mut scan = ScanState {
-            folders: Vec::new(),
-            truncated: false,
+        let force = force_refresh.unwrap_or(false);
+        let cached = if force {
+            None
+        } else {
+            FOLDER_TREE_CACHE.lock().ok().and_then(|guard| {
+                guard.as_ref().and_then(|entry| {
+                    if entry.root == root && entry.created.elapsed() < FOLDER_TREE_CACHE_TTL {
+                        Some((entry.folders.clone(), entry.truncated))
+                    } else {
+                        None
+                    }
+                })
+            })
         };
-        scan_directory_tree(&root, Path::new(""), None, 0, &mut scan);
-        rollup_folder_metrics(&mut scan.folders);
+        let (folders, truncated) = match cached {
+            Some(value) => value,
+            None => {
+                let mut scan = ScanState {
+                    folders: Vec::new(),
+                    truncated: false,
+                };
+                scan_directory_tree(&root, Path::new(""), None, 0, &mut scan);
+                rollup_folder_metrics(&mut scan.folders);
+                if let Ok(mut guard) = FOLDER_TREE_CACHE.lock() {
+                    *guard = Some(FolderTreeCache {
+                        root: root.clone(),
+                        created: Instant::now(),
+                        folders: scan.folders.clone(),
+                        truncated: scan.truncated,
+                    });
+                }
+                (scan.folders, scan.truncated)
+            }
+        };
 
         let (active_rel, active_abs) = if is_recursive {
             (PathBuf::new(), root.clone())
@@ -966,7 +1009,7 @@ pub async fn get_screenshots_folder_snapshot(
         };
 
         let files = if is_recursive {
-            read_recursive_files(&root, &scan.folders)
+            read_recursive_files(&root, &folders)
         } else {
             read_direct_files(&active_abs, &active_rel)
         };
@@ -989,9 +1032,9 @@ pub async fn get_screenshots_folder_snapshot(
             },
             root_name,
             current_rel_path: to_slash_string(&active_rel),
-            folders: scan.folders,
+            folders,
             files,
-            truncated_folders: scan.truncated,
+            truncated_folders: truncated,
         })
     })
     .await
