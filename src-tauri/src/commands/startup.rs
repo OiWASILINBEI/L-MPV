@@ -43,6 +43,29 @@ pub fn cancel_startup_for_other_file(state: &PlayerState, path: &str) -> Result<
     Ok(())
 }
 
+/// Combined startup state for `useStartupReveal` to avoid sequential IPC roundtrips before `window.show()`.
+#[derive(serde::Serialize, Debug, Clone, Copy)]
+pub struct StartupWindowMode {
+    pub standalone: bool,
+    pub startup_pending: bool,
+    pub profile_enabled: bool,
+}
+
+/// Returns standalone MediaInfo flag and startup playback hold status in a single IPC call.
+#[tauri::command]
+pub fn get_startup_window_mode(state: State<'_, PlayerState>) -> Result<StartupWindowMode, String> {
+    crate::startup_profiler::mark("first_ipc_mode_check");
+    let standalone = state
+        .startup_open_mediainfo
+        .load(std::sync::atomic::Ordering::Relaxed);
+    let pending = state.startup_playback.lock().map_err(|e| e.to_string())?;
+    Ok(StartupWindowMode {
+        standalone,
+        startup_pending: pending.is_some(),
+        profile_enabled: crate::startup_profiler::is_enabled(),
+    })
+}
+
 /// true = media file expected at startup (window uses existing flow);
 /// false = empty launch (window shows frontend after first frame
 /// to avoid a transparent window flash).
@@ -78,6 +101,7 @@ pub fn complete_startup_playback(
     }
     state.mpv.set_property_string("pause", "no")?;
     *pending = None;
+    crate::startup_profiler::mark("playback_released");
     println!("[Startup] visible frontend ready; playback released");
     Ok(true)
 }

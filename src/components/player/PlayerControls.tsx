@@ -38,6 +38,7 @@ import {
   subscribeScreenshotReceive,
   triggerScreenshotEffect,
 } from "../../utils/screenshotFeedback";
+import { emitScreenshotSaved } from "../modals/screenshots/types";
 import {
   saveTimeFormat,
   getNextTimeFormat,
@@ -98,6 +99,7 @@ export function PlayerControls({
   showDetailedMediaInfo,
   showChapters,
   onCloseChapters,
+  onOpenScreenshots,
   onOpenSubtitlesSearch,
   onOpenSettings,
 }: {
@@ -109,6 +111,7 @@ export function PlayerControls({
   showDetailedMediaInfo?: boolean;
   showChapters?: boolean;
   onCloseChapters?: () => void;
+  onOpenScreenshots?: () => void;
   onOpenSubtitlesSearch?: () => void;
   onOpenSettings?: () => void;
 }) {
@@ -495,6 +498,7 @@ export function PlayerControls({
     try {
       await invoke("take_screenshot");
       triggerScreenshotEffect("save");
+      emitScreenshotSaved();
       showOsd(dict.osd.frameSaved, { icon: "screenshot" });
     } catch {
       showOsd(dict.osd.frameError, { isError: true });
@@ -1273,8 +1277,15 @@ export function PlayerControls({
             key="screenshot"
             className="control-btn control-btn--priority-low"
             onClick={handleTakeScreenshot}
+            onContextMenu={(e) => {
+              if (!onOpenScreenshots) return;
+              e.preventDefault();
+              e.stopPropagation();
+              closePopover(true);
+              onOpenScreenshots();
+            }}
             id="btn-screenshot"
-            title={dict.controls.screenshot}
+            title={dict.screenshotsGallery.buttonTooltip}
             aria-label={dict.controls.screenshot}
           >
             <CameraShutterMorphIcon triggerKey={screenshotTrigger} receiveKey={screenshotReceiveTrigger} size={18} />

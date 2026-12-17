@@ -13,6 +13,7 @@ import {
 } from "./controls/track-popover/TrackDownloadVisuals";
 import { getCustomHotkeys } from "../../utils/hotkeyUtils";
 import { triggerScreenshotEffect } from "../../utils/screenshotFeedback";
+import { emitScreenshotSaved } from "../modals/screenshots/types";
 import {
   type TimeDisplayPosition,
   saveTimePosition,
@@ -88,6 +89,8 @@ interface ContextMenuProps {
   onShowDetailedMediaInfo?: () => void;
   /** Open chapters panel. */
   onShowChapters: () => void;
+  /** Open screenshots gallery modal. */
+  onShowScreenshots?: () => void;
   /** Open subtitles search modal. */
   onShowSubtitlesSearch?: () => void;
   /** Open settings modal. */
@@ -140,6 +143,7 @@ export function ContextMenu({
   onShowMediaInfo,
   onShowDetailedMediaInfo,
   onShowChapters,
+  onShowScreenshots,
   onShowSubtitlesSearch,
   onShowSettings,
 }: ContextMenuProps) {
@@ -605,6 +609,7 @@ export function ContextMenu({
     try {
       await invoke("take_screenshot");
       triggerScreenshotEffect("save");
+      emitScreenshotSaved();
       showOsd(dict.settings.cmenuUI.osdScreenshot, { icon: "screenshot" });
     } catch (e) {
       console.error("Ошибка при сохранении кадра:", e);
@@ -844,6 +849,7 @@ export function ContextMenu({
         hotkeys,
         onOpenFile,
         onShowChapters,
+        onShowScreenshots,
         onShowSubtitlesSearch,
         onShowMediaInfo,
         onShowDetailedMediaInfo,
@@ -906,6 +912,7 @@ export function ContextMenu({
       hotkeys,
       onOpenFile,
       onShowChapters,
+      onShowScreenshots,
       onShowSubtitlesSearch,
       onShowMediaInfo,
       onShowDetailedMediaInfo,
@@ -1128,7 +1135,7 @@ export function ContextMenu({
               type="button"
               role={item.indicator === "dot" ? "menuitemradio" : "menuitemcheckbox"}
               aria-checked={Boolean(item.active)}
-              data-menu-hover-target={!item.isDownloading && !item.isDownloadCompleted ? "true" : undefined}
+              data-hover-rail-target={!item.isDownloading && !item.isDownloadCompleted ? "true" : undefined}
               className={`context-menu__track-btn ${
                 item.active ? "context-menu__track-btn--active" : ""
               } ${
@@ -1286,7 +1293,8 @@ export function ContextMenu({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={isSubmenuOpen}
-              data-menu-hover-target="true"
+              data-hover-rail-target="true"
+              data-context-menu-anchor={submenuId}
               data-submenu-open={isSubmenuOpen ? "true" : undefined}
               className={`context-menu__item ${isSubmenuOpen ? "context-menu__item--submenu-open" : ""} ${
                 item.active ? "context-menu__item--active" : ""
@@ -1373,7 +1381,7 @@ export function ContextMenu({
         <button
           type="button"
           key={`item-${index}`}
-          data-menu-hover-target={!item.disabled ? "true" : undefined}
+          data-hover-rail-target={!item.disabled ? "true" : undefined}
           role={
             item.active !== undefined
               ? item.indicator === "dot"

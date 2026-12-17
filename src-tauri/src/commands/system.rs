@@ -46,7 +46,12 @@ fn capture_frame(
     state.mpv.set_property_string("screenshot-high-bit-depth", if depth == "8-bit" { "no" } else { "yes" })?;
     // `subtitles` burns rendered subs into the file, `video` keeps video only.
     // Behavior for each flag is VO-dependent, same as the plain `screenshot` command.
-    state.mpv.capture_clean_frame(if with_subtitles { "screenshot subtitles" } else { "screenshot video" })
+    let target_path = super::screenshots::resolve_title_screenshot_path(state)?;
+    let safe_path = escape_mpv_path(&target_path.to_string_lossy());
+    let mode = if with_subtitles { "subtitles" } else { "video" };
+    state
+        .mpv
+        .capture_clean_frame(&format!("screenshot-to-file \"{safe_path}\" {mode}"))
 }
 
 /// Copies the current frame to the Windows clipboard.
@@ -87,15 +92,13 @@ async fn copy_frame_impl(
         if with_subtitles { "subtitles" } else { "video" }
     ))?;
 
-    // Wait for file (fast polling, JPG is created instantaneously)
+    // Wait asynchronously for mpv to flush the JPG without blocking Tokio worker threads.
     for _ in 0..50 {
         if temp_path.exists() {
-            std::thread::sleep(Duration::from_millis(
-                10,
-            ));
+            tokio::time::sleep(Duration::from_millis(10)).await;
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
     if !temp_path.exists() {
@@ -105,53 +108,36 @@ async fn copy_frame_impl(
         );
     }
 
-    let read_result = std::fs::read(&temp_path);
-    let _ = std::fs::remove_file(&temp_path);
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let read_result = std::fs::read(&temp_path);
+        let _ = std::fs::remove_file(&temp_path);
 
-    match read_result {
-        Ok(bytes) => {
-            if let Ok(img) =
-                image::load_from_memory(&bytes)
-            {
-                let img = img.to_rgba8();
-                let width = img.width() as usize;
-                let height = img.height() as usize;
-                let img_data = arboard::ImageData {
-                    width,
-                    height,
-                    bytes: std::borrow::Cow::Owned(
-                        img.into_raw(),
-                    ),
-                };
-                let mut clipboard =
-                    arboard::Clipboard::new().map_err(
-                        |e| {
-                            format!(
-                                "Ошибка буфера: {}",
-                                e
-                            )
-                        },
-                    )?;
-                clipboard
-                    .set_image(img_data)
-                    .map_err(|e| {
-                        format!(
-                            "Ошибка копирования: {}",
-                            e
-                        )
-                    })?;
-                Ok(())
-            } else {
-                Err("Не удалось декодировать \
-                     изображение"
-                    .into())
+        match read_result {
+            Ok(bytes) => {
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    let img = img.to_rgba8();
+                    let width = img.width() as usize;
+                    let height = img.height() as usize;
+                    let img_data = arboard::ImageData {
+                        width,
+                        height,
+                        bytes: std::borrow::Cow::Owned(img.into_raw()),
+                    };
+                    let mut clipboard = arboard::Clipboard::new()
+                        .map_err(|e| format!("Ошибка буфера: {}", e))?;
+                    clipboard
+                        .set_image(img_data)
+                        .map_err(|e| format!("Ошибка копирования: {}", e))?;
+                    Ok(())
+                } else {
+                    Err("Не удалось декодировать изображение".into())
+                }
             }
+            Err(e) => Err(format!("Ошибка чтения скриншота: {}", e)),
         }
-        Err(e) => Err(format!(
-            "Ошибка чтения скриншота: {}",
-            e
-        )),
-    }
+    })
+    .await
+    .map_err(|e| format!("Ошибка фоновой задачи копирования кадра: {e}"))?
 }
 
 // ─── Bar Backlight (Blur / GPU Blur) ─────────────────────

@@ -39,6 +39,24 @@ const DEBAND_PRESET_OPTIONS = ["light", "balanced", "strong"] as const;
 const DEMUXER_CACHE_OPTIONS = [50, 150, 500, 1024] as const;
 const DEMUXER_CACHE_SECS_OPTIONS = [30, 60, 120, 240] as const;
 
+// Card tone follows its surface depth in the active theme.
+const CARD_STYLE: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-4)",
+  padding: "var(--padding-card)",
+  background: "var(--surface-card)",
+  borderRadius: "var(--radius-md)",
+  border: "1px solid var(--border)",
+  boxShadow: "var(--shadow-card)",
+  transition: "border-color var(--t-fast) var(--ease-smooth), box-shadow var(--t-fast) var(--ease-smooth)",
+};
+
+import type {
+  VideoAudioSettingsSnapshot,
+  VideoAudioSnapshotState,
+} from "../lib/settingsModalSnapshot";
+
 interface GeneralSettingsTabProps {
   multiInstance: boolean;
   setMultiInstance: (v: boolean) => void;
@@ -65,6 +83,7 @@ interface GeneralSettingsTabProps {
   setShowTrackNames: (v: boolean) => void;
   subtitlesAvoidUi: boolean;
   setSubtitlesAvoidUi: (v: boolean) => void;
+  videoAudioSnapshotState?: VideoAudioSnapshotState;
 }
 
 export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
@@ -80,7 +99,8 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
     screenshotDir, handlePickFolder, handleResetDefault,
     screenshotSubtitles, setScreenshotSubtitles,
     showTrackNames, setShowTrackNames,
-    subtitlesAvoidUi, setSubtitlesAvoidUi
+    subtitlesAvoidUi, setSubtitlesAvoidUi,
+    videoAudioSnapshotState,
   } = props;
 
   const { dict, locale, setLocale } = useTranslation();
@@ -133,38 +153,42 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
     };
   }, []);
 
-  // Загрузка сохранённых настроек при открытии панели
+  const applyVideoAudioSnapshot = useCallback((s: VideoAudioSettingsSnapshot) => {
+    setAudioLimiter(s.audio_limiter_enabled);
+    setDebandEnabled(s.deband_enabled);
+    setDebandPreset(s.deband_preset);
+    setAudioLatencyFix(s.audio_latency_fix);
+    setDeinterlaceMode(s.deinterlace_mode);
+    setHwdecMode(s.hwdec_mode);
+    setAudioNormalize(s.audio_normalize);
+    const parsed = Number.parseInt(s.demuxer_cache_mb, 10);
+    setDemuxerCacheMb(Number.isFinite(parsed) && parsed > 0 ? parsed : 500);
+    const parsedSecs = Number.parseInt(s.demuxer_cache_secs, 10);
+    setDemuxerCacheSecs(Number.isFinite(parsedSecs) && parsedSecs > 0 ? parsedSecs : 60);
+    setAudioSettingsPending(false);
+  }, []);
+
+  // Apply batched snapshot when provided by SettingsModal/SettingsPanel, falling back on error or standalone mount.
   useEffect(() => {
-    invoke<{
-      audio_limiter_enabled: boolean;
-      deband_enabled: boolean;
-      deband_preset: string;
-      audio_latency_fix: boolean;
-      deinterlace_mode: string;
-      hwdec_mode: string;
-      audio_normalize: string;
-      demuxer_cache_mb: string;
-      demuxer_cache_secs: string;
-    }>("get_video_audio_settings")
-      .then((s) => {
-        setAudioLimiter(s.audio_limiter_enabled);
-        setDebandEnabled(s.deband_enabled);
-        setDebandPreset(s.deband_preset);
-        setAudioLatencyFix(s.audio_latency_fix);
-        setDeinterlaceMode(s.deinterlace_mode);
-        setHwdecMode(s.hwdec_mode);
-        setAudioNormalize(s.audio_normalize);
-        // settings.json хранит буфер строкой; нечисловое значение игнорируем.
-        const parsed = Number.parseInt(s.demuxer_cache_mb, 10);
-        setDemuxerCacheMb(Number.isFinite(parsed) && parsed> 0 ? parsed : 500);
-        const parsedSecs = Number.parseInt(s.demuxer_cache_secs, 10);
-        setDemuxerCacheSecs(Number.isFinite(parsedSecs) && parsedSecs > 0 ? parsedSecs : 60);
+    if (videoAudioSnapshotState?.status === "ready") {
+      applyVideoAudioSnapshot(videoAudioSnapshotState.data);
+      return;
+    }
+    if (videoAudioSnapshotState?.status === "loading") {
+      return;
+    }
+    let cancelled = false;
+    invoke<VideoAudioSettingsSnapshot>("get_video_audio_settings")
+      .then((snapshot) => {
+        if (!cancelled) applyVideoAudioSnapshot(snapshot);
       })
       .catch(() => {
-        // Бэкенд недоступен — оставляем дефолты
-      })
-      .finally(() => setAudioSettingsPending(false));
-  }, []);
+        if (!cancelled) setAudioSettingsPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoAudioSnapshotState, applyVideoAudioSnapshot]);
 
   // ── Применение настроек видео/аудио с откатом состояния ──
   // Общий помощник: оптимистично обновляем локальное состояние, при
@@ -276,18 +300,7 @@ export function GeneralSettingsTab(props: GeneralSettingsTabProps) {
     [audioLatencyFix, runSetting],
   );
 
-  // Собственный тон карточки определяется её глубиной в текущей теме.
-  const cardStyle: React.CSSProperties = {
-    display: "flex",
-    flexDirection: "column",
-    gap: "var(--space-4)",
-    padding: "var(--padding-card)",
-    background: "var(--surface-card)",
-    borderRadius: "var(--radius-md)",
-    border: "1px solid var(--border)",
-    boxShadow: "var(--shadow-card)",
-    transition: "border-color var(--t-fast) var(--ease-smooth), box-shadow var(--t-fast) var(--ease-smooth)",
-  };
+  const cardStyle = CARD_STYLE;
 
   return (
     <div className="modal__section settings-stack">

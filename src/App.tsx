@@ -29,13 +29,17 @@ import { cleanMediaName } from "./utils/mediaNameUtils";
 import { addRecentFile } from "./utils/recentFilesUtils";
 import { LiquidGlassSync } from "./theme/liquidGlass/LiquidGlassSync";
 import { getPlayerTheme, subscribePlayerTheme } from "./theme/liquidGlass/preferences";
-import { ContextMenu } from "./components/player/ContextMenu";
-import { PlaylistDrawer } from "./components/player/PlaylistDrawer";
+import {
+  ContextMenuView,
+  DeferredPlaylistDrawer,
+  usePlayerOverlayPreload,
+} from "./components/player/playerOverlayPreload";
 import { SeekIndicator } from "./components/player/SeekIndicator";
 import { VolumeIndicator } from "./components/player/VolumeIndicator";
 import { GlassHud } from "./components/player/GlassHud";
 import { ScreenshotFlashOverlay } from "./components/player/ScreenshotFlashOverlay";
 import { triggerScreenshotEffect } from "./utils/screenshotFeedback";
+import { emitScreenshotSaved } from "./components/modals/screenshots/types";
 import { triggerVolumeFeedback } from "./utils/volumeFeedback";
 import { UpdateInfo } from "./components/modals/UpdateModal";
 import { useAppUpdater } from "./hooks/useAppUpdater";
@@ -70,6 +74,9 @@ import {
 // Settings and MediaInfo stay out of the startup bundle; warm them in idle time after playback.
 const ChaptersModal = lazy(() =>
   import("./components/modals/ChaptersModal").then((m) => ({ default: m.ChaptersModal }))
+);
+const ScreenshotsModal = lazy(() =>
+  import("./components/modals/ScreenshotsModal").then((m) => ({ default: m.ScreenshotsModal }))
 );
 
 
@@ -113,6 +120,8 @@ function App() {
     setIsMediaInfoOpen,
     showChapters,
     setShowChapters,
+    showScreenshots,
+    setShowScreenshots,
     showSubtitlesSearch,
     setShowSubtitlesSearch,
     showSettings,
@@ -137,7 +146,7 @@ function App() {
   }, [appUpdater.phase, showUpdateModal]);
   const { osdText, osdIcon, isOsdClosing, isOsdError, triggerOsd, clearOsd, getOsdText } = useOsd();
   // Window reveal, auto-sizing, CLI/deep-link handling and recent-file tracking.
-  useStartupReveal({
+  const { startupPending } = useStartupReveal({
     hasMedia,
     mediaInfo,
     setIsMediaInfoOpen,
@@ -160,8 +169,9 @@ function App() {
   });
   
   const isPlaybackReady = hasMedia && Boolean(mediaInfo?.video_ready || mediaInfo?.video_track === false);
-  useSettingsModulePreload(isPlaybackReady, settingsStyle);
+  useSettingsModulePreload(isPlaybackReady, settingsStyle, hasMedia);
   useMediaInfoModulePreload(isPlaybackReady);
+  usePlayerOverlayPreload(isPlaybackReady, hasMedia);
 
   /**
    * 只有网址播放才需要用 mpv 的 media-title（yt-dlp 解析出的真实视频名）。
@@ -221,6 +231,7 @@ function App() {
   useEffect(() => {
     if (isPlaylistOpen) {
       setShowChapters(false);
+      setShowScreenshots(false);
       setShowMediaInfo(false);
       closeSettings();
       setShowSubtitlesSearch(false);
@@ -241,13 +252,13 @@ function App() {
       document.documentElement.style.setProperty('--ui-opacity', savedOpacity);
     }
 
+    // Static accents are already applied synchronously in `main.tsx` before first render;
+    // only refresh dynamic Windows system accent asynchronously here.
     const savedAccent = localStorage.getItem('l-mpv-accent-color') || "#7fc7ff";
     if (savedAccent === 'windows') {
       invoke<string>("get_windows_accent_color")
         .then(color => applyAccentColor(color))
         .catch(() => applyAccentColor("#7fc7ff"));
-    } else {
-      applyAccentColor(savedAccent);
     }
 
     // Upscaling is guaranteed to be disabled by default on every player launch
@@ -788,15 +799,32 @@ function App() {
         try {
           await invoke("take_screenshot");
           triggerScreenshotEffect("save");
+          emitScreenshotSaved();
           triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
         }
         break;
+      case "screenshotsGallery":
+        setShowScreenshots((v) => {
+          const next = !v;
+          if (next) {
+            setIsPlaylistOpen(false);
+            setShowMediaInfo(false);
+            setShowChapters(false);
+            setShowSubtitlesSearch(false);
+            setShowUpdateToast(false);
+            closeSettings();
+            closeContextMenu();
+          }
+          return next;
+        });
+        break;
       case "screenshotWithSubs":
         try {
           await invoke("take_screenshot_with_subtitles");
           triggerScreenshotEffect("save");
+          emitScreenshotSaved();
           triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
@@ -807,6 +835,7 @@ function App() {
           const next = !v;
           if (next) {
             setShowChapters(false);
+            setShowScreenshots(false);
             setShowSubtitlesSearch(false);
           }
           return next;
@@ -820,6 +849,7 @@ function App() {
           const next = !v;
           if (next) {
             setShowMediaInfo(false);
+            setShowScreenshots(false);
             setShowSubtitlesSearch(false);
           }
           return next;
@@ -831,6 +861,7 @@ function App() {
           if (next) {
             setShowMediaInfo(false);
             setShowChapters(false);
+            setShowScreenshots(false);
           }
           return next;
         });
@@ -1323,7 +1354,7 @@ function App() {
           }
         }}
       >
-        {!hasMedia && <EmptyScreen paused={showSettings || showUpdateModal} />}
+        {!hasMedia && !startupPending && <EmptyScreen paused={showSettings || showUpdateModal} />}
       </div>
 
       <LiquidGlassSync
@@ -1342,23 +1373,36 @@ function App() {
           onShowMediaInfo={() => {
             setIsPlaylistOpen(false);
             setShowChapters(false);
+            setShowScreenshots(false);
             setShowMediaInfo(true);
           }}
           onToggleMediaInfo={() => {
             setIsPlaylistOpen(false);
             setShowChapters(false);
+            setShowScreenshots(false);
             setShowMediaInfo((v) => !v);
           }}
           onToggleDetailedMediaInfo={() => {
             setIsPlaylistOpen(false);
             setShowChapters(false);
+            setShowScreenshots(false);
             setShowMediaInfo(false);
             invoke("toggle_mediainfo_window", { path: mediaInfo?.path || null }).catch(console.error);
           }}
           onCloseChapters={() => setShowChapters(false)}
+          onOpenScreenshots={() => {
+            setIsPlaylistOpen(false);
+            setShowChapters(false);
+            setShowMediaInfo(false);
+            setShowSubtitlesSearch(false);
+            setShowUpdateToast(false);
+            closeSettings();
+            setShowScreenshots(true);
+          }}
           onOpenSubtitlesSearch={() => {
             setIsPlaylistOpen(false);
             setShowChapters(false);
+            setShowScreenshots(false);
             setShowMediaInfo(false);
             setShowSubtitlesSearch(true);
           }}
@@ -1372,40 +1416,55 @@ function App() {
 
       <AnimatePresence>
         {contextMenu && (
-          <ContextMenu
-            key="context-menu"
-            x={contextMenu.x}
-            y={contextMenu.y}
-            onClose={closeContextMenu}
-            onOpenFile={handleOpenFile}
-            onShowMediaInfo={() => {
-              setIsPlaylistOpen(false);
-              setShowChapters(false);
-              setShowMediaInfo(true);
-              closeContextMenu();
-            }}
-            onShowDetailedMediaInfo={() => {
-              setIsPlaylistOpen(false);
-              setShowChapters(false);
-              setShowMediaInfo(false);
-              invoke("open_mediainfo_window", { path: mediaInfo?.path || null }).catch(console.error);
-              closeContextMenu();
-            }}
-            onShowChapters={() => {
-              setIsPlaylistOpen(false);
-              setShowMediaInfo(false);
-              setShowChapters(true);
-              closeContextMenu();
-            }}
-            onShowSubtitlesSearch={() => {
-              setIsPlaylistOpen(false);
-              setShowMediaInfo(false);
-              setShowChapters(false);
-              setShowSubtitlesSearch(true);
-              closeContextMenu();
-            }}
-             onShowSettings={toggleSettings}
-          />
+          <Suspense key="context-menu" fallback={null}>
+            <ContextMenuView
+              x={contextMenu.x}
+              y={contextMenu.y}
+              onClose={closeContextMenu}
+              onOpenFile={handleOpenFile}
+              onShowMediaInfo={() => {
+                setIsPlaylistOpen(false);
+                setShowChapters(false);
+                setShowScreenshots(false);
+                setShowMediaInfo(true);
+                closeContextMenu();
+              }}
+              onShowDetailedMediaInfo={() => {
+                setIsPlaylistOpen(false);
+                setShowChapters(false);
+                setShowScreenshots(false);
+                setShowMediaInfo(false);
+                invoke("open_mediainfo_window", { path: mediaInfo?.path || null }).catch(console.error);
+                closeContextMenu();
+              }}
+              onShowChapters={() => {
+                setIsPlaylistOpen(false);
+                setShowScreenshots(false);
+                setShowMediaInfo(false);
+                setShowChapters(true);
+                closeContextMenu();
+              }}
+              onShowScreenshots={() => {
+                setIsPlaylistOpen(false);
+                setShowMediaInfo(false);
+                setShowChapters(false);
+                setShowSubtitlesSearch(false);
+                setShowUpdateToast(false);
+                closeSettings();
+                setShowScreenshots(true);
+                closeContextMenu();
+              }}
+              onShowSubtitlesSearch={() => {
+                setIsPlaylistOpen(false);
+                setShowMediaInfo(false);
+                setShowChapters(false);
+                setShowScreenshots(false);
+                setShowSubtitlesSearch(true);
+                closeContextMenu();
+              }}
+              onShowSettings={toggleSettings}
+            />
+          </Suspense>
         )}
 
         {showMediaInfo && (
@@ -1421,6 +1480,14 @@ function App() {
           <Suspense key="chapters" fallback={null}>
             <ChaptersModal
               onClose={() => setShowChapters(false)}
+            />
+          </Suspense>
+        )}
+
+        {showScreenshots && (
+          <Suspense key="screenshots-gallery" fallback={null}>
+            <ScreenshotsModal
+              onClose={() => setShowScreenshots(false)}
             />
           </Suspense>
         )}
@@ -1479,7 +1546,7 @@ function App() {
 
       </AnimatePresence>
 
-      <PlaylistDrawer />
+      <DeferredPlaylistDrawer isOpen={isPlaylistOpen} />
     </div>
   );
 }
