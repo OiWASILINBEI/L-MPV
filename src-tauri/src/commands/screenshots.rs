@@ -20,7 +20,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const MAX_SCAN_DEPTH: usize = 8;
-const MAX_SCAN_FOLDERS: usize = 2000;
+const MAX_SCAN_FOLDERS: usize = 500;
 const MAX_RECURSIVE_FILES: usize = 2000;
 const DEFAULT_THUMB_WIDTH: u32 = 480;
 const MIN_THUMB_WIDTH: u32 = 240;
