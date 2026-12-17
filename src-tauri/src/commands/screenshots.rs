@@ -20,7 +20,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const MAX_SCAN_DEPTH: usize = 8;
-const MAX_SCAN_FOLDERS: usize = 500;
+const MAX_SCAN_FOLDERS: usize = 2000;
 const MAX_RECURSIVE_FILES: usize = 2000;
 const DEFAULT_THUMB_WIDTH: u32 = 480;
 const MIN_THUMB_WIDTH: u32 = 240;
@@ -608,6 +608,9 @@ fn scan_directory_tree(
     }
     subdirs.sort_by_key(|a| a.1.to_lowercase());
 
+    // Breadth-first at each level: list all sibling folders before descending,
+    // so one deep subtree cannot consume the folder budget and hide top-level folders.
+    let mut pending: Vec<(PathBuf, PathBuf, String)> = Vec::new();
     for (sub_abs, sub_name, dir_mtime) in subdirs {
         if scan.folders.len() >= MAX_SCAN_FOLDERS {
             scan.truncated = true;
@@ -647,6 +650,14 @@ fn scan_directory_tree(
             latest_modified_ms: latest_ms,
         });
 
+        pending.push((sub_abs, sub_rel, sub_rel_str));
+    }
+
+    for (sub_abs, sub_rel, sub_rel_str) in pending {
+        if scan.folders.len() >= MAX_SCAN_FOLDERS {
+            scan.truncated = true;
+            break;
+        }
         scan_directory_tree(&sub_abs, &sub_rel, Some(sub_rel_str), depth + 1, scan);
     }
 }

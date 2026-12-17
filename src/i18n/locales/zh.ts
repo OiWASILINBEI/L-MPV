@@ -1558,7 +1558,7 @@ export const zh: TranslationDict = {
     gridDensity: "网格列数",
     noSubfolders: "没有子文件夹",
     noFolderMatches: "未找到文件夹",
-    truncatedFolders: "仅显示前 500 个文件夹",
+    truncatedFolders: "文件夹数量过多，仅显示部分",
     loading: "加载中...",
     emptyFolder: "此文件夹中没有截图",
     onlySubfolders: "这里只有子文件夹——请在上方或左侧选择一个",
