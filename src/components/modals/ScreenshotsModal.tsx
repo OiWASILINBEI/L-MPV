@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,7 +37,7 @@ import {
   notifyLiquidGlassSync,
 } from "../../theme/liquidGlass/LiquidGlassSync";
 import { FolderTreeSidebar } from "./screenshots/FolderTreeSidebar";
-import { ScreenshotCard } from "./screenshots/ScreenshotCard";
+import { ScreenshotGrid } from "./screenshots/ScreenshotGrid";
 import { ScreenshotStageViewer } from "./screenshots/ScreenshotStageViewer";
 import { useScreenshotPreview } from "./screenshots/useScreenshotPreview";
 import { useScreenshotThumbnails } from "./screenshots/useScreenshotThumbnails";
@@ -69,17 +70,18 @@ const UI_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 interface ResponsiveWidths {
   sidebarW: number;
   filterW: number;
+  isNarrow: boolean;
 }
 
 function readResponsiveWidths(): ResponsiveWidths {
-  if (typeof window === "undefined") return { sidebarW: 218, filterW: 176 };
+  if (typeof window === "undefined") return { sidebarW: 218, filterW: 176, isNarrow: false };
   if (window.matchMedia("(max-width: 620px)").matches) {
-    return { sidebarW: 152, filterW: 124 };
+    return { sidebarW: 152, filterW: 124, isNarrow: true };
   }
   if (window.matchMedia("(max-width: 780px)").matches) {
-    return { sidebarW: 176, filterW: 146 };
+    return { sidebarW: 176, filterW: 146, isNarrow: false };
   }
-  return { sidebarW: 218, filterW: 176 };
+  return { sidebarW: 218, filterW: 176, isNarrow: false };
 }
 
 function useScreenshotsResponsiveWidths(): ResponsiveWidths {
@@ -117,16 +119,15 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
   const {
     acquireThumbnail,
     releaseThumbnail,
-    retainResolvedThumbnail,
     loadThumbnail,
   } = useScreenshotThumbnails();
-  const { getCachedPreview, loadPreview } = useScreenshotPreview();
+  const { peekCachedPreview, touchCachedPreview, loadPreview } = useScreenshotPreview();
 
   const [controlBarStyle, setControlBarStyle] = useState<ControlBarStyle>(() =>
     getSavedControlBarStyle(),
   );
   const isCapsule = controlBarStyle === "capsule";
-  const { sidebarW, filterW } = useScreenshotsResponsiveWidths();
+  const { sidebarW, filterW, isNarrow } = useScreenshotsResponsiveWidths();
 
   const [snapshot, setSnapshot] = useState<ScreenshotsFolderSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -153,6 +154,10 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const savedRefreshTimerRef = useRef<number | null>(null);
+  const currentRelPathRef = useRef(currentRelPath);
+  const showAllRef = useRef(showAll);
+  currentRelPathRef.current = currentRelPath;
+  showAllRef.current = showAll;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -184,12 +189,13 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
     ) => {
       const seq = ++requestSeqRef.current;
       const recursive = opts?.recursive ?? false;
+      const forceRefresh = opts?.forceRefresh ?? false;
       setLoading(true);
       setError(null);
       try {
         const result = await invoke<ScreenshotsFolderSnapshot>(
           "get_screenshots_folder_snapshot",
-          { relPath, recursive, forceRefresh: opts?.forceRefresh ?? false },
+          { relPath, recursive, forceRefresh },
         );
         if (seq !== requestSeqRef.current || !mountedRef.current) return;
         setSnapshot(result);
@@ -231,10 +237,10 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
   );
 
   useEffect(() => {
-    void loadSnapshot("");
+    void loadSnapshot("", { forceRefresh: true });
   }, [loadSnapshot]);
 
-  // Refresh live when the user captures a new screenshot while this modal is open.
+  // Refresh live when the user captures a new screenshot without resetting on folder changes.
   useEffect(() => {
     const onSaved = () => {
       if (savedRefreshTimerRef.current !== null) {
@@ -243,10 +249,11 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
       savedRefreshTimerRef.current = window.setTimeout(() => {
         savedRefreshTimerRef.current = null;
         if (!mountedRef.current) return;
-        void loadSnapshot(showAll ? "" : currentRelPath, {
+        const activeShowAll = showAllRef.current;
+        void loadSnapshot(activeShowAll ? "" : currentRelPathRef.current, {
           preserveSelection: true,
-          recursive: showAll,
-          forceRefresh: true,
+          recursive: activeShowAll,
+          forceRefresh: false,
         });
       }, 280);
     };
@@ -258,7 +265,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
         savedRefreshTimerRef.current = null;
       }
     };
-  }, [currentRelPath, showAll, loadSnapshot]);
+  }, [loadSnapshot]);
 
   // Keep Liquid Glass slots synced whenever layout or sidebar visibility changes.
   useLayoutEffect(() => {
@@ -384,6 +391,13 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
     [text],
   );
 
+  const handleCopyFileAction = useCallback(
+    (file: ScreenshotFileItem) => {
+      void handleCopyFile(file);
+    },
+    [handleCopyFile],
+  );
+
   const handleOpenViewer = useCallback(
     async (file: ScreenshotFileItem) => {
       try {
@@ -406,6 +420,13 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
     [text],
   );
 
+  const handleRevealFileAction = useCallback(
+    (file: ScreenshotFileItem) => {
+      void handleRevealInExplorer(file.rel_path, true);
+    },
+    [handleRevealInExplorer],
+  );
+
   const handleDeletePaths = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0 || busy) return;
@@ -422,14 +443,24 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
         }
         if (!mountedRef.current) return;
         setSelectedPaths(new Set());
-        await loadSnapshot(showAll ? "" : currentRelPath, { recursive: showAll, forceRefresh: true });
+        const activeShowAll = showAllRef.current;
+        await loadSnapshot(activeShowAll ? "" : currentRelPathRef.current, {
+          recursive: activeShowAll,
+        });
       } catch (err) {
         showOsd(text.deleteError(String(err)), { isError: true });
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [busy, currentRelPath, showAll, loadSnapshot, text],
+    [busy, loadSnapshot, text],
+  );
+
+  const handleDeleteSingleFile = useCallback(
+    (file: ScreenshotFileItem) => {
+      void handleDeletePaths([file.rel_path]);
+    },
+    [handleDeletePaths],
   );
 
   const handleCardClick = useCallback(
@@ -448,6 +479,9 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
     [multiSelect],
   );
 
+  const deferredFileSearch = useDeferredValue(fileSearch);
+  const deferredFolderSearch = useDeferredValue(folderSearch);
+
   const directSubfolders = useMemo(() => {
     if (!snapshot || showAll) return [];
     const key = currentRelPath === "" ? null : currentRelPath;
@@ -460,7 +494,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
 
   const visibleFiles = useMemo(() => {
     if (!snapshot) return [];
-    const query = fileSearch.trim().toLowerCase();
+    const query = deferredFileSearch.trim().toLowerCase();
     const filtered = query
       ? snapshot.files.filter((f) => f.name.toLowerCase().includes(query))
       : snapshot.files;
@@ -469,7 +503,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
         ? b.modified_ms - a.modified_ms || b.name.localeCompare(a.name, locale)
         : a.modified_ms - b.modified_ms || a.name.localeCompare(b.name, locale),
     );
-  }, [snapshot, fileSearch, fileSort, locale]);
+  }, [snapshot, deferredFileSearch, fileSort, locale]);
 
   const activeIndex = useMemo(() => {
     if (!activeFilePath) return -1;
@@ -598,7 +632,7 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
               allLabel={text.allScreenshots}
               allTitle={text.allScreenshotsTitle}
               expandedPaths={expandedPaths}
-              folderSearch={folderSearch}
+              folderSearch={deferredFolderSearch}
               folderSort={folderSort}
               truncatedFolders={snapshot?.truncated_folders ?? false}
               locale={locale}
@@ -838,9 +872,9 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
                 previewErrorLabel={text.previewError}
                 acquireThumbnail={acquireThumbnail}
                 releaseThumbnail={releaseThumbnail}
-                retainResolvedThumbnail={retainResolvedThumbnail}
                 loadThumbnail={loadThumbnail}
-                getCachedPreview={getCachedPreview}
+                peekCachedPreview={peekCachedPreview}
+                touchCachedPreview={touchCachedPreview}
                 loadPreview={loadPreview}
                 onSelect={(f) => setActiveFilePath(f.rel_path)}
                 onPrev={handleStagePrev}
@@ -876,52 +910,49 @@ export function ScreenshotsModal({ onClose }: ScreenshotsModalProps) {
                 </div>
               )}
 
-              <div className="screenshots-grid-scroll">
-                {error ? (
+              {error ? (
+                <div className="screenshots-grid-scroll">
                   <div className="screenshots-state">{text.loadError(error)}</div>
-                ) : loading && !snapshot ? (
+                </div>
+              ) : loading && !snapshot ? (
+                <div className="screenshots-grid-scroll">
                   <div className="screenshots-state">{text.loading}</div>
-                ) : visibleFiles.length === 0 && directSubfolders.length === 0 ? (
+                </div>
+              ) : visibleFiles.length === 0 && directSubfolders.length === 0 ? (
+                <div className="screenshots-grid-scroll">
                   <div className="screenshots-state">
                     {fileSearch.trim() ? text.noFileMatches : text.emptyFolder}
                   </div>
-                ) : visibleFiles.length === 0 ? (
+                </div>
+              ) : visibleFiles.length === 0 ? (
+                <div className="screenshots-grid-scroll">
                   <div className="screenshots-state screenshots-state--compact">
                     {fileSearch.trim() ? text.noFileMatches : text.onlySubfolders}
                   </div>
-                ) : (
-                  <m.div
-                    key={`${showAll ? "__all__" : currentRelPath}:${fileSort}`}
-                    className="screenshots-grid"
-                    style={{ ["--screenshots-cols" as string]: cols }}
-                    initial={motionAllowed ? { opacity: 0 } : false}
-                    animate={{ opacity: 1 }}
-                    transition={motionAllowed ? { duration: 0.14, ease: UI_EASE } : { duration: 0 }}
-                  >
-                    {visibleFiles.map((file, idx) => (
-                      <ScreenshotCard
-                        key={`${file.rel_path}:${file.modified_ms}:${file.size_bytes}`}
-                        file={file}
-                        index={idx}
-                        locale={locale}
-                        multiSelect={multiSelect}
-                        selected={selectedPaths.has(file.rel_path)}
-                        copyTitle={text.copyAction}
-                        explorerTitle={text.revealAction}
-                        deleteTitle={text.deleteAction}
-                        acquireThumbnail={acquireThumbnail}
-                        releaseThumbnail={releaseThumbnail}
-                        retainResolvedThumbnail={retainResolvedThumbnail}
-                        loadThumbnail={loadThumbnail}
-                        onCardClick={handleCardClick}
-                        onCopy={(f) => void handleCopyFile(f)}
-                        onReveal={(f) => void handleRevealInExplorer(f.rel_path, true)}
-                        onDelete={(f) => void handleDeletePaths([f.rel_path])}
-                      />
-                    ))}
-                  </m.div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <ScreenshotGrid
+                  gridKey={`${showAll ? "__all__" : currentRelPath}:${fileSort}`}
+                  files={visibleFiles}
+                  cols={cols}
+                  isNarrowViewport={isNarrow}
+                  hidden={Boolean(activeFile)}
+                  motionAllowed={motionAllowed}
+                  locale={locale}
+                  multiSelect={multiSelect}
+                  selectedPaths={selectedPaths}
+                  copyTitle={text.copyAction}
+                  explorerTitle={text.revealAction}
+                  deleteTitle={text.deleteAction}
+                  acquireThumbnail={acquireThumbnail}
+                  releaseThumbnail={releaseThumbnail}
+                  loadThumbnail={loadThumbnail}
+                  onCardClick={handleCardClick}
+                  onCopy={handleCopyFileAction}
+                  onReveal={handleRevealFileAction}
+                  onDelete={handleDeleteSingleFile}
+                />
+              )}
             </div>
 
             <AnimatePresence>
