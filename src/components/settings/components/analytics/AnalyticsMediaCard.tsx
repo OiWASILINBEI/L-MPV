@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import {
+  displayMediaTitle,
   formatAnalyticsDuration,
   formatAnalyticsNumber,
   type MediaConsumptionItem,
@@ -114,12 +115,13 @@ export const AnalyticsMediaCard = memo(function AnalyticsMediaCard({
               {paginated.items.map((item) => {
                 const lastOpenedLabel =
                   activeTab === "recent" ? formatLastOpenedShort(item.last_played_at, locale) : "";
+                const displayTitle = displayMediaTitle(item.title);
                 return (
                   <tr key={item.key}>
                     <td>
                       <div className="system-analytics-media-wrap">
-                        <span className="system-analytics-media-title" title={item.title}>
-                          {item.title}
+                        <span className="system-analytics-media-title" title={displayTitle}>
+                          {displayTitle}
                         </span>
                         <span className="system-analytics-media-tags">
                           <span className="system-settings__badge">{item.format}</span>

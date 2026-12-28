@@ -152,7 +152,15 @@ fn drop_garbage_url_entries(store: &mut AnalyticsStore) -> bool {
     store.by_container.retain(|key, _| !is_garbage_container_key(key));
     store.by_container_sec.retain(|key, _| !is_garbage_container_key(key));
     store.media_items.retain(|key, _| !is_garbage_media_key(key));
-    before != store.by_container.len() + store.by_container_sec.len() + store.media_items.len()
+    let mut title_fixed = false;
+    for item in store.media_items.values_mut() {
+        if is_network_url(&item.title) {
+            item.title = display_media_title(&item.title);
+            title_fixed = true;
+        }
+    }
+    title_fixed
+        || before != store.by_container.len() + store.by_container_sec.len() + store.media_items.len()
 }
 
 fn is_garbage_container_key(key: &str) -> bool {
@@ -249,6 +257,27 @@ fn strip_url_query(path: &str) -> &str {
     }
 }
 
+/// Turns a raw URL into a readable label (last path segment or host), so the
+/// statistics table never shows a full `https://...` link as a title.
+fn display_media_title(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !is_network_url(trimmed) {
+        return trimmed.to_string();
+    }
+    let base = strip_url_query(trimmed);
+    let without_scheme = base.split_once("://").map(|(_, rest)| rest).unwrap_or(base);
+    let host = without_scheme.split('/').next().unwrap_or("");
+    let last = without_scheme
+        .rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or("");
+    if last.is_empty() || last == host {
+        host.to_string()
+    } else {
+        last.to_string()
+    }
+}
+
 /// Extracts filename without directory and uppercase container extension.
 /// Network URLs must ignore their query string, otherwise tokens like
 /// `file.mkv?sign=...` leak into the format bucket as garbage rows.
@@ -258,7 +287,7 @@ fn extract_title_and_container(path: &str, title_hint: Option<&str>) -> (String,
         let p = Path::new(base);
         let title = title_hint
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && !is_network_url(s))
             .map(|s| s.to_string())
             .or_else(|| {
                 p.file_name()
@@ -277,7 +306,7 @@ fn extract_title_and_container(path: &str, title_hint: Option<&str>) -> (String,
                     && s.chars().all(|c| c.is_ascii_alphanumeric())
             })
             .unwrap_or_else(|| "URL".to_string());
-        return (title, container);
+        return (display_media_title(&title), container);
     }
     let p = Path::new(path);
     let title = p
@@ -1451,6 +1480,19 @@ mod tests {
         );
         assert_eq!(fallback, "videoplayback");
         assert_eq!(container, "URL");
+    }
+
+    #[test]
+    fn display_title_never_returns_full_url() {
+        assert_eq!(
+            display_media_title("https://www.bilibili.com/video/BV1HX4y1p7AV/"),
+            "BV1HX4y1p7AV"
+        );
+        assert_eq!(
+            display_media_title("https://example.com/a.mkv?sign=1"),
+            "a.mkv"
+        );
+        assert_eq!(display_media_title("Normal Title"), "Normal Title");
     }
 
     #[test]

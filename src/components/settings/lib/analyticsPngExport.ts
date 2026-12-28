@@ -15,6 +15,7 @@ import { ANALYTICS_CHART_COLORS, ANALYTICS_SERIES_PALETTE } from "./analyticsPal
 import {
   formatAnalyticsDuration,
   formatAnalyticsNumber,
+  displayMediaTitle,
   formatLanguageLabel,
   formatShortDate,
   formatVideoCodecLabel,
@@ -1082,7 +1083,7 @@ function drawMediaListCard(
     ctx.textAlign = "left";
     ctx.fillStyle = theme.textPrimary;
     ctx.font = `650 13px ${FONT_SANS}`;
-    ctx.fillText(fitText(ctx, item.title, maxTitleW), x + 18, ry + 3);
+    ctx.fillText(fitText(ctx, displayMediaTitle(item.title), maxTitleW), x + 18, ry + 3);
 
     let bx = x + 18;
     bx += drawPill(ctx, theme, bx, ry + 24, item.format, false) + 6;

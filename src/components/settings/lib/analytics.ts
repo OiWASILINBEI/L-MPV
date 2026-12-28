@@ -9,6 +9,18 @@ export interface DailyActivityPoint {
   launches: number;
 }
 
+/** Never show a raw URL as a media title; fall back to its last path segment. */
+export function displayMediaTitle(title: string): string {
+  const trimmed = (title || "").trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  const base = trimmed.split(/[?#]/)[0];
+  const withoutScheme = base.replace(/^https?:\/\//i, "");
+  const host = withoutScheme.split("/")[0] || "";
+  const parts = withoutScheme.split("/").filter(Boolean);
+  const last = parts.length > 1 ? parts[parts.length - 1] : "";
+  return last || host;
+}
+
 export interface AnalyticsBreakdownRow {
   key: string;
   seconds: number;

@@ -13,12 +13,22 @@ export const MAX_RECENT_FILES = 8;
 
 /**
  * Extracts a readable filename from an absolute path (supports Windows and POSIX separators).
+ * Network URLs are reduced to their last path segment (or host) instead of the full link.
  */
 export function extractFileNameFromPath(fullPath: string): string {
   if (!fullPath) return "";
-  const normalized = fullPath.replace(/\\/g, "/");
-  const parts = normalized.split("/");
-  return parts.pop() || fullPath;
+  const trimmed = fullPath.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    const base = trimmed.split(/[?#]/)[0];
+    const withoutScheme = base.replace(/^https?:\/\//i, "");
+    const segments = withoutScheme.split("/").filter(Boolean);
+    const host = segments[0] || "";
+    const last = segments.length > 1 ? segments[segments.length - 1] : "";
+    return last || host || trimmed;
+  }
+  const normalized = trimmed.replace(/\\/g, "/");
+  const parts = normalized.split("/").filter(Boolean);
+  return parts.pop() || trimmed;
 }
 
 /**
@@ -32,7 +42,12 @@ export function getRecentFiles(): RecentFile[] {
       if (Array.isArray(parsed)) {
         return parsed
           .filter((item) => item && typeof item.path === "string" && item.path.trim().length > 0)
-          .slice(0, MAX_RECENT_FILES);
+          .slice(0, MAX_RECENT_FILES)
+          .map((item) => ({
+            ...item,
+            // Older entries stored the raw URL as the title; normalize on read.
+            title: extractFileNameFromPath(item.path),
+          }));
       }
     }
   } catch (e) {
