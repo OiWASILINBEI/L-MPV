@@ -94,6 +94,15 @@ readFile("bundled/yt-dlp/yt-dlp.exe");
 readFile("bundled/portable-assets/config/fonts/NotoSansCJK-Bold.ttc");
 requirePattern("bundled/portable-assets/config/script-opts/stats.conf", statsConf, /font=Noto Sans CJK SC/, "stats.conf 默认字体 Noto Sans CJK SC");
 
+// 9) v2.8.5 汉化版修复的挂点：音量 OSD 让位、yt-dlp 版本探测、统计链接清洗
+const playerState = readFile("src/contexts/PlayerStateContext.tsx");
+requirePattern("src/contexts/PlayerStateContext.tsx", playerState, /isVolumeIndicatorEnabled\(\)/, "音量指示器开启时抑制重复音量 OSD");
+const analyticsCollector = readFile("src-tauri/src/analytics/collector.rs");
+requirePattern("src-tauri/src/analytics/collector.rs", analyticsCollector, /fn is_network_url/, "在线播放链接识别（避免统计乱码格式）");
+requirePattern("src-tauri/src/analytics/collector.rs", analyticsCollector, /fn drop_garbage_url_entries/, "旧统计乱码条目自动清理");
+const sysIntegration = readFile("src-tauri/src/system_integration.rs");
+requirePattern("src-tauri/src/system_integration.rs", sysIntegration, /from_secs\(12\)/, "yt-dlp 版本探测超时（12 秒）");
+
 if (failures.length > 0) {
   console.error("❌ 编译前自检未通过：上游改动动到了汉化版的挂点，请先修复再编译。");
   for (const item of failures) {

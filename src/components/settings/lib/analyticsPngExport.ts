@@ -523,10 +523,13 @@ function drawDailyChartCard(
         ctx.fill();
       }
       if (d.upscale_sec > 0) {
-        ctx.beginPath();
-        ctx.arc(cx, by + 5, 3, 0, Math.PI * 2);
-        ctx.fillStyle = ANALYTICS_CHART_COLORS.upscaleDot;
-        ctx.fill();
+        const capH = Math.min(4, barH);
+        ctx.save();
+        roundRectPath(ctx, bx, by, barW, barH, 5);
+        ctx.clip();
+        ctx.fillStyle = ANALYTICS_CHART_COLORS.upscale;
+        ctx.fillRect(bx, by, barW, capH);
+        ctx.restore();
       }
       if (peakTotal > 0 && d.date === peakDay.date && total === peakTotal) {
         const peakTxt = formatAnalyticsDuration(total, locale);
@@ -790,15 +793,10 @@ function drawFeaturesPanel(
     }
   });
 
-  // Bottom row: AI backends and audio codecs as compact badges
+  // Bottom row: audio codecs as compact badges
   let px = x + 18;
   const py = y + h - 34;
   ctx.textAlign = "left";
-  for (const b of summary.upscale_backends.slice(0, 2)) {
-    const txt = `${b.key}: ${formatAnalyticsDuration(b.seconds, locale)}`;
-    if (px + 130 > x + w - 18) break;
-    px += drawPill(ctx, theme, px, py, txt, true) + 6;
-  }
   for (const ac of summary.audio_codecs.slice(0, 3)) {
     const txt = `${ac.key} · ${formatAnalyticsDuration(ac.seconds, locale)}`;
     if (px + 100 > x + w - 18) break;

@@ -374,18 +374,68 @@ impl WindowBitrateAccumulator {
     }
 }
 
+/// RAII guard clearing the tracked FFmpeg PID while `Child` still holds its OS handle,
+/// preventing PID reuse races during forced termination.
+struct ActivePidGuard {
+    slot: Arc<StdMutex<Option<(u64, u32)>>>,
+    generation: u64,
+}
+
+impl Drop for ActivePidGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.slot.lock() {
+            if guard.is_some_and(|(gen, _)| gen == self.generation) {
+                *guard = None;
+            }
+        }
+    }
+}
+
 /// Service managing streaming computation and caching of instantaneous video bitrate.
 #[derive(Clone, Default)]
 pub struct LiveVideoBitrateService {
     inner: Arc<StdMutex<LiveBitrateCache>>,
     notify: Arc<Notify>,
     generation: Arc<AtomicU64>,
+    active_pid: Arc<StdMutex<Option<(u64, u32)>>>,
 }
 
 impl LiveVideoBitrateService {
     /// Creates a new instantaneous bitrate service instance.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn terminate_active_pid(&self) {
+        let pid = self
+            .active_pid
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take().map(|(_, pid)| pid));
+        #[cfg(windows)]
+        if let Some(pid) = pid {
+            crate::process_job::terminate_pid(pid);
+        }
+        #[cfg(not(windows))]
+        let _ = pid;
+    }
+
+    fn register_active_pid(&self, generation: u64, pid: Option<u32>) -> ActivePidGuard {
+        if let Some(pid) = pid.filter(|&p| p != 0) {
+            if let Ok(mut guard) = self.active_pid.lock() {
+                // Only record if this generation is still active and newer than any tracked PID,
+                // so a late-finishing stale worker cannot overwrite a newer process handle.
+                if self.generation.load(Ordering::SeqCst) == generation
+                    && guard.is_none_or(|(prev_gen, _)| generation >= prev_gen)
+                {
+                    *guard = Some((generation, pid));
+                }
+            }
+        }
+        ActivePidGuard {
+            slot: Arc::clone(&self.active_pid),
+            generation,
+        }
     }
 
     /// Immediately aborts the active background analysis process and clears state on window close.
@@ -395,6 +445,17 @@ impl LiveVideoBitrateService {
             guard.active_job = None;
             guard.track = None;
         }
+        self.terminate_active_pid();
+        self.notify.notify_waiters();
+    }
+
+    /// Aborts any running probe job during compilation while preserving cached bins.
+    pub fn abort_active_preserving_cache(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.active_job = None;
+        }
+        self.terminate_active_pid();
         self.notify.notify_waiters();
     }
 
@@ -451,9 +512,15 @@ impl LiveVideoBitrateService {
             self.check_cache_and_plan_prefetch(&identity, dur, target_bin, count)
         {
             if let Some((pf_from_bin, pf_to_bin)) = prefetch_range {
-                self.spawn_probe_job(identity, media_path, dur, pf_from_bin, pf_to_bin);
+                if !crate::commands::background_io::background_work_suspended() {
+                    self.spawn_probe_job(identity, media_path, dur, pf_from_bin, pf_to_bin);
+                }
             }
             return Ok(response);
+        }
+
+        if crate::commands::background_io::background_work_suspended() {
+            return Err("LiveBitrateSuspended".to_string());
         }
 
         // 2. If target bin is not yet covered, start a window read task (if not already running)
@@ -739,6 +806,13 @@ impl LiveVideoBitrateService {
             ]);
 
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        // Declared after `child` so Rust drops the guard (clearing `active_pid`) before
+        // `child` closes its Windows process handle, preventing PID reuse races.
+        let _pid_guard = self.register_active_pid(gen, child.id());
+        if self.generation.load(Ordering::SeqCst) != gen {
+            Self::terminate_child(&mut child).await;
+            return Err("Cancelled".to_string());
+        }
         let stdout = match child.stdout.take() {
             Some(out) => out,
             None => {

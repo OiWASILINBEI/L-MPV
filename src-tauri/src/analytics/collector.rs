@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ANALYTICS_FILE_NAME: &str = "analytics.json";
 const AUTO_FLUSH_INTERVAL_SECS: u64 = 30;
@@ -141,7 +141,32 @@ fn load_store_from_dir(config_dir: &Path) -> (AnalyticsStore, bool) {
         parsed.hourly_activity.resize(24, 0.0);
     }
     let normalized = normalize_video_codec_map(&mut parsed.by_video_codec);
-    (parsed, normalized)
+    let cleaned = drop_garbage_url_entries(&mut parsed);
+    (parsed, normalized || cleaned)
+}
+
+/// Drops entries created by older builds that parsed network URLs as file paths
+/// (`O&PRS=...`, `MKV?SIGN=...`, `http://...` items). Runs once on load.
+fn drop_garbage_url_entries(store: &mut AnalyticsStore) -> bool {
+    let before = store.by_container.len() + store.by_container_sec.len() + store.media_items.len();
+    store.by_container.retain(|key, _| !is_garbage_container_key(key));
+    store.by_container_sec.retain(|key, _| !is_garbage_container_key(key));
+    store.media_items.retain(|key, _| !is_garbage_media_key(key));
+    before != store.by_container.len() + store.by_container_sec.len() + store.media_items.len()
+}
+
+fn is_garbage_container_key(key: &str) -> bool {
+    key.len() > 16
+        || key.contains('&')
+        || key.contains('=')
+        || key.contains('?')
+        || key.contains('/')
+        || key.contains('\\')
+}
+
+fn is_garbage_media_key(key: &str) -> bool {
+    let lower = key.trim_start().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
 }
 
 fn write_store_to_dir(config_dir: &Path, store: &AnalyticsStore) -> Result<(), String> {
@@ -784,6 +809,19 @@ fn apply_tick_to_inner(
         return;
     }
 
+    // Late-resolved online titles: refresh the stored title once yt-dlp reports it.
+    if let Some(hint) = title_hint {
+        if state.session.current_key.starts_with("url:") {
+            let key = state.session.current_key.clone();
+            if let Some(item) = state.store.media_items.get_mut(&key) {
+                if item.title != hint {
+                    item.title = hint.to_string();
+                    state.dirty = true;
+                }
+            }
+        }
+    }
+
     let dt = state
         .session
         .last_tick
@@ -893,6 +931,51 @@ fn apply_tick_to_inner(
     state.dirty = true;
 }
 
+/// Keeps the latest resolved title for the current network URL. `media-title`
+/// arrives asynchronously (yt-dlp), so it is polled only while the item opens
+/// and briefly after, then reused without touching libmpv on every tick.
+struct UrlTitleProbe {
+    path: String,
+    first_seen: Instant,
+    title: String,
+}
+
+const URL_TITLE_PROBE_WINDOW: Duration = Duration::from_secs(8);
+static URL_TITLE_PROBE: Mutex<Option<UrlTitleProbe>> = Mutex::new(None);
+
+fn probe_url_title(mpv: &MpvManager, path: &str) -> Option<String> {
+    let now = Instant::now();
+    let mut guard = match URL_TITLE_PROBE.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let mut first_seen = now;
+    let mut should_query = true;
+    if let Some(probe) = guard.as_ref() {
+        if probe.path == path {
+            first_seen = probe.first_seen;
+            should_query = now.duration_since(probe.first_seen) < URL_TITLE_PROBE_WINDOW;
+        }
+    }
+    if should_query {
+        if let Ok(raw) = mpv.get_property_string("media-title") {
+            let title = raw.trim().to_string();
+            if !title.is_empty() && !is_network_url(&title) {
+                *guard = Some(UrlTitleProbe {
+                    path: path.to_string(),
+                    first_seen,
+                    title: title.clone(),
+                });
+                return Some(title);
+            }
+        }
+    }
+    guard
+        .as_ref()
+        .filter(|probe| probe.path == path)
+        .map(|probe| probe.title.clone())
+}
+
 /// Observes a playback tick without blocking video smoothness or upscaling.
 pub fn observe_playback_tick(mpv: &MpvManager, snapshot: &PlaybackState) {
     if !ANALYTICS_ENABLED.load(Ordering::Relaxed) {
@@ -906,11 +989,9 @@ pub fn observe_playback_tick(mpv: &MpvManager, snapshot: &PlaybackState) {
     let (y, m, d, hour_idx) = current_local_date_parts();
     let liquid_glass = LIQUID_GLASS_ACTIVE.load(Ordering::Relaxed);
     // Online playback: use the resolved media title instead of URL fragments.
-    let url_title = if is_network_url(snapshot.path.trim()) {
-        mpv.get_property_string("media-title")
-            .ok()
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty() && !is_network_url(t))
+    let trimmed_path = snapshot.path.trim();
+    let url_title = if is_network_url(trimmed_path) {
+        probe_url_title(mpv, trimmed_path)
     } else {
         None
     };
@@ -1370,5 +1451,29 @@ mod tests {
         );
         assert_eq!(fallback, "videoplayback");
         assert_eq!(container, "URL");
+    }
+
+    #[test]
+    fn legacy_url_garbage_is_dropped_on_load() {
+        let mut store = AnalyticsStore::default();
+        store.by_container.insert("MKV".to_string(), 3);
+        store.by_container.insert("0&PRS=2&QN_DYEID=ABC".to_string(), 1);
+        store.by_container_sec.insert("MKV?SIGN=ABC".to_string(), 4.0);
+
+        let mut legacy = MediaConsumptionItem::default();
+        legacy.key = "https://example.com/a.mkv?x=1".to_string();
+        store.media_items.insert(legacy.key.clone(), legacy);
+
+        let mut tracked = MediaConsumptionItem::default();
+        tracked.key = "url:real title".to_string();
+        tracked.title = "Real Title".to_string();
+        store.media_items.insert(tracked.key.clone(), tracked);
+
+        assert!(drop_garbage_url_entries(&mut store));
+        assert_eq!(store.by_container.len(), 1);
+        assert!(store.by_container.contains_key("MKV"));
+        assert_eq!(store.by_container_sec.len(), 0);
+        assert_eq!(store.media_items.len(), 1);
+        assert!(store.media_items.contains_key("url:real title"));
     }
 }
