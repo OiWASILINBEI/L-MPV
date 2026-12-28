@@ -4,6 +4,7 @@ import type {
   SmtcPlaybackPayload,
   SmtcTrackPayload,
 } from "../types/metadata";
+import { extractFileNameFromPath as extractDisplayName } from "./recentFilesUtils";
 
 /**
  * Identifier of the latest sync session to guard against request races.
@@ -95,10 +96,10 @@ export async function clearSmtc(): Promise<void> {
 
 /**
  * Helper to extract the filename without extension from a path.
+ * Network URLs are reduced to a readable segment instead of the raw link.
  */
 function extractFileNameFromPath(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const fileNameWithExt = normalized.split("/").pop() || path;
-  const dotIndex = fileNameWithExt.lastIndexOf(".");
-  return dotIndex > 0 ? fileNameWithExt.substring(0, dotIndex) : fileNameWithExt;
+  const display = extractDisplayName(path);
+  const dotIndex = display.lastIndexOf(".");
+  return dotIndex > 0 ? display.substring(0, dotIndex) : display;
 }

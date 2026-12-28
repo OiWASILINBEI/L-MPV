@@ -969,7 +969,7 @@ struct UrlTitleProbe {
     title: String,
 }
 
-const URL_TITLE_PROBE_WINDOW: Duration = Duration::from_secs(8);
+const URL_TITLE_PROBE_WINDOW: Duration = Duration::from_secs(30);
 static URL_TITLE_PROBE: Mutex<Option<UrlTitleProbe>> = Mutex::new(None);
 
 fn probe_url_title(mpv: &MpvManager, path: &str) -> Option<String> {

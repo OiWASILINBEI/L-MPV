@@ -110,22 +110,26 @@ pub fn get_playlist(
             ))
             .unwrap_or_default();
 
-        // Always use the clean filename with extension from the Windows filesystem
-        // so playlist titles stay strictly uniform and aren't overridden by
-        // internal container tags during playback.
+        // Local files keep the filesystem name so playlist titles stay uniform.
+        // Network items must use mpv's resolved title (yt-dlp), otherwise the URL
+        // tail (`watch?v=...`, `BV...`) would replace the real video name.
         let file_name = std::path::Path::new(&filename)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        let title = if !file_name.is_empty() {
+        let resolved_title = mpv
+            .get_property_string(&format!("playlist/{}/title", i))
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty() && !t.starts_with("http://") && !t.starts_with("https://"));
+
+        let title = if filename.contains("://") {
+            resolved_title.unwrap_or(file_name)
+        } else if !file_name.is_empty() {
             file_name
         } else {
-            mpv.get_property_string(&format!(
-                "playlist/{}/title",
-                i
-            ))
-            .unwrap_or_else(|_| filename.clone())
+            resolved_title.unwrap_or_else(|| filename.clone())
         };
 
         let current = i == current_pos;

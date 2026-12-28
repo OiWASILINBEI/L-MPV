@@ -103,6 +103,16 @@ requirePattern("src-tauri/src/analytics/collector.rs", analyticsCollector, /fn d
 const sysIntegration = readFile("src-tauri/src/system_integration.rs");
 requirePattern("src-tauri/src/system_integration.rs", sysIntegration, /from_secs\(12\)/, "yt-dlp 版本探测超时（12 秒）");
 
+// 10) 最近文件：在线播放必须回填真标题，且网址不能整条显示
+const recentUtils = readFile("src/utils/recentFilesUtils.ts");
+requirePattern("src/utils/recentFilesUtils.ts", recentUtils, /export function updateRecentFileTitle/, "最近文件真标题回填函数");
+requirePattern("src/utils/recentFilesUtils.ts", recentUtils, /\^https\?:\\\/\\\//, "最近文件链接识别");
+const appForRecent = readFile("src/App.tsx");
+requirePattern("src/App.tsx", appForRecent, /updateRecentFileTitle\(/, "在线播放后回填最近文件标题");
+const playlistCmd = readFile("src-tauri/src/commands/playlist.rs");
+requirePattern("src-tauri/src/commands/playlist.rs", playlistCmd, /filename\.contains\(":\/\/"\)/, "播放列表在线条目标题使用 mpv 解析结果");
+requirePattern("src-tauri/src/commands/playlist.rs", playlistCmd, /playlist\/\{\}\/title/, "播放列表读取 mpv 标题");
+
 if (failures.length > 0) {
   console.error("❌ 编译前自检未通过：上游改动动到了汉化版的挂点，请先修复再编译。");
   for (const item of failures) {

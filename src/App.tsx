@@ -28,7 +28,7 @@ import { FileDragPreview } from "./components/player/FileDragPreview";
 import { PlayerControls } from "./components/player/PlayerControls";
 import { formatSpeedValue } from "./components/player/controls/SpeedPopover";
 import { cleanMediaName } from "./utils/mediaNameUtils";
-import { addRecentFile } from "./utils/recentFilesUtils";
+import { addRecentFile, updateRecentFileTitle } from "./utils/recentFilesUtils";
 import { LiquidGlassSync } from "./theme/liquidGlass/LiquidGlassSync";
 import { getPlayerTheme, subscribePlayerTheme } from "./theme/liquidGlass/preferences";
 import {
@@ -199,7 +199,7 @@ function App() {
     let cancelled = false;
     let attempts = 0;
     const poll = async () => {
-      while (!cancelled && attempts < 20) {
+      while (!cancelled && attempts < 60) {
         attempts++;
         try {
           const t = await invoke<string>("mpv_get_property_string", { name: "media-title" });
@@ -221,6 +221,12 @@ function App() {
   const mediaTitle = isUrlPlayback
     ? mediaTitleOverride || fileNameFromPath
     : fileNameFromPath;
+
+  // Online playback: replace the temporary BV id with the real yt-dlp title.
+  useEffect(() => {
+    if (!isUrlPlayback || !mediaInfo?.path || !mediaTitleOverride) return;
+    updateRecentFileTitle(mediaInfo.path, mediaTitleOverride);
+  }, [isUrlPlayback, mediaInfo?.path, mediaTitleOverride]);
 
   const clickTimerRef = useRef<number | null>(null);
   const isSteppingRef = useRef(false);

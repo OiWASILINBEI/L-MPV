@@ -24,6 +24,10 @@ export function extractFileNameFromPath(fullPath: string): string {
     const segments = withoutScheme.split("/").filter(Boolean);
     const host = segments[0] || "";
     const last = segments.length > 1 ? segments[segments.length - 1] : "";
+    const query = trimmed.split("?")[1]?.split("#")[0] || "";
+    const videoId = new URLSearchParams(query).get("v");
+    const generic = !last || ["watch", "video", "videos", "index", "play"].includes(last.toLowerCase());
+    if (videoId && generic) return videoId;
     return last || host || trimmed;
   }
   const normalized = trimmed.replace(/\\/g, "/");
@@ -90,6 +94,31 @@ export function addRecentFile(fullPath: string): void {
     window.dispatchEvent(new Event("l-mpv-recent-files-changed"));
   } catch (e) {
     console.error("Ошибка добавления недавнего файла в localStorage:", e);
+  }
+}
+
+/**
+ * Replaces the temporary name of a recent entry with the resolved media title.
+ * Used for online playback, where yt-dlp reports the real title a moment later.
+ */
+export function updateRecentFileTitle(fullPath: string, title: string): void {
+  const clean = (title || "").trim();
+  if (!fullPath || !clean || /^https?:\/\//i.test(clean)) return;
+  try {
+    const current = getRecentFiles();
+    let changed = false;
+    const updated = current.map((item) => {
+      if (item.path.toLowerCase() !== fullPath.toLowerCase()) return item;
+      if (item.title === clean) return item;
+      changed = true;
+      return { ...item, title: clean };
+    });
+    if (changed) {
+      localStorage.setItem(RECENT_FILES_STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new Event("l-mpv-recent-files-changed"));
+    }
+  } catch (e) {
+    console.error("Ошибка обновления названия недавнего файла:", e);
   }
 }
 
