@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { getDict, getEffectiveLocale } from "../i18n";
 import { showOsd } from "../hooks/useOsd";
+import { isVolumeIndicatorEnabled } from "../utils/volumeFeedback";
 import { playbackPollDelay } from "../utils/playbackPolling";
 import { useIdleVisibility } from "../hooks/useIdleVisibility";
 import {
@@ -1001,8 +1002,11 @@ export function PlayerStateProvider({ children }: { children: ReactNode }) {
       console.error(e);
     }
     pendingVolumeRef.current = clamped;
-    const d = getDict(getEffectiveLocale());
-    showOsd(clamped === 0 ? d.osd.muted : d.osd.volume(clamped), { icon: "audio" });
+    // 开启“音量指示器”时由它统一显示音量，避免同时弹出两个音量提示。
+    if (!isVolumeIndicatorEnabled()) {
+      const d = getDict(getEffectiveLocale());
+      showOsd(clamped === 0 ? d.osd.muted : d.osd.volume(clamped), { icon: "audio" });
+    }
     // Bounded coalescing: continuous input must not postpone audio indefinitely.
     if (volumeFlushTimerRef.current === null) {
       volumeFlushTimerRef.current = setTimeout(() => {

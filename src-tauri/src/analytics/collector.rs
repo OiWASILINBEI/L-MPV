@@ -210,8 +210,50 @@ fn normalize_media_key(path: &str) -> String {
     path.trim().replace('\\', "/").to_ascii_lowercase()
 }
 
+/// True when the playback path is a network URL instead of a local file.
+fn is_network_url(path: &str) -> bool {
+    let lower = path.trim_start().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// Drops the query string and fragment so URL extensions are read from the path only.
+fn strip_url_query(path: &str) -> &str {
+    match path.find(|c| c == '?' || c == '#') {
+        Some(idx) => &path[..idx],
+        None => path,
+    }
+}
+
 /// Extracts filename without directory and uppercase container extension.
-fn extract_title_and_container(path: &str) -> (String, String) {
+/// Network URLs must ignore their query string, otherwise tokens like
+/// `file.mkv?sign=...` leak into the format bucket as garbage rows.
+fn extract_title_and_container(path: &str, title_hint: Option<&str>) -> (String, String) {
+    if is_network_url(path) {
+        let base = strip_url_query(path.trim());
+        let p = Path::new(base);
+        let title = title_hint
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| path.trim().to_string());
+        let container = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 8
+                    && s.chars().all(|c| c.is_ascii_alphanumeric())
+            })
+            .unwrap_or_else(|| "URL".to_string());
+        return (title, container);
+    }
     let p = Path::new(path);
     let title = p
         .file_name()
@@ -644,9 +686,18 @@ fn record_file_open(
     date_key: &str,
     now_instant: Instant,
     now_unix: u64,
+    title_hint: Option<&str>,
 ) {
-    let (title, container) = extract_title_and_container(trimmed_path);
-    let key = normalize_media_key(trimmed_path);
+    let (title, container) = extract_title_and_container(trimmed_path, title_hint);
+    let key = if is_network_url(trimmed_path) {
+        // Signed stream URLs change on every play, so group online items by title.
+        match title_hint.map(str::trim).filter(|t| !t.is_empty()) {
+            Some(hint) => format!("url:{}", hint.to_ascii_lowercase()),
+            None => format!("url:{}", strip_url_query(trimmed_path).trim().to_ascii_lowercase()),
+        }
+    } else {
+        normalize_media_key(trimmed_path)
+    };
     let res_label = classify_resolution(
         snapshot.video_width,
         snapshot.video_height,
@@ -714,6 +765,7 @@ fn apply_tick_to_inner(
     hour_idx: usize,
     now_instant: Instant,
     now_unix: u64,
+    title_hint: Option<&str>,
 ) {
     if !state.store.enabled {
         state.session.last_tick = None;
@@ -728,7 +780,7 @@ fn apply_tick_to_inner(
     }
 
     if state.session.current_path != trimmed_path {
-        record_file_open(state, trimmed_path, snapshot, date_key, now_instant, now_unix);
+        record_file_open(state, trimmed_path, snapshot, date_key, now_instant, now_unix, title_hint);
         return;
     }
 
@@ -853,6 +905,15 @@ pub fn observe_playback_tick(mpv: &MpvManager, snapshot: &PlaybackState) {
     let upscale_backend = resolve_upscale_backend(mpv.is_ai_upscale_active(), is_playing, now_unix);
     let (y, m, d, hour_idx) = current_local_date_parts();
     let liquid_glass = LIQUID_GLASS_ACTIVE.load(Ordering::Relaxed);
+    // Online playback: use the resolved media title instead of URL fragments.
+    let url_title = if is_network_url(snapshot.path.trim()) {
+        mpv.get_property_string("media-title")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty() && !is_network_url(t))
+    } else {
+        None
+    };
 
     let Some((probe_plan, should_flush)) = try_with_initialized_manager(|inner| {
         let date_key =
@@ -866,6 +927,7 @@ pub fn observe_playback_tick(mpv: &MpvManager, snapshot: &PlaybackState) {
             hour_idx,
             now_instant,
             now_unix,
+            url_title.as_deref(),
         );
         let plan = plan_metadata_probe(snapshot, &inner.state.session);
         let flush = inner.state.dirty
@@ -1129,7 +1191,7 @@ mod tests {
         let mut state = sample_state_container();
         let t0 = Instant::now();
         let snap1 = sample_playback_state(r"D:\Anime\Episode01.mkv", false, 10.0, 100.0);
-        apply_tick_to_inner(&mut state, &snap1, Some("TensorRT"), true, "2026-12-03", 21, t0, 1_000);
+        apply_tick_to_inner(&mut state, &snap1, Some("TensorRT"), true, "2026-12-03", 21, t0, 1_000, None);
         assert_eq!(state.store.files_opened, 1);
         assert_eq!(state.store.by_container.get("MKV"), Some(&1));
 
@@ -1146,7 +1208,7 @@ mod tests {
             "2026-12-03",
             21,
             t0 + Duration::from_secs(1),
-            1_001,
+            1_001, None
         );
 
         assert!((state.store.total_watch_sec - 1.0).abs() < 1e-6);
@@ -1164,7 +1226,7 @@ mod tests {
         let mut state = sample_state_container();
         let t0 = Instant::now();
         let open = sample_playback_state(r"D:\Music\Track.flac", false, 0.0, 200.0);
-        apply_tick_to_inner(&mut state, &open, None, false, "2026-12-03", 10, t0, 1_000);
+        apply_tick_to_inner(&mut state, &open, None, false, "2026-12-03", 10, t0, 1_000, None);
 
         let paused = sample_playback_state(r"D:\Music\Track.flac", true, 5.0, 200.0);
         apply_tick_to_inner(
@@ -1175,7 +1237,7 @@ mod tests {
             "2026-12-03",
             10,
             t0 + Duration::from_secs(2),
-            1_002,
+            1_002, None
         );
         assert!((state.store.total_watch_sec).abs() < 1e-9);
         assert!((state.store.total_listen_sec).abs() < 1e-9);
@@ -1190,7 +1252,7 @@ mod tests {
             "2026-12-03",
             10,
             t0 + Duration::from_secs(3),
-            1_003,
+            1_003, None
         );
         assert!((state.store.total_listen_sec).abs() < 1e-9);
     }
@@ -1205,7 +1267,7 @@ mod tests {
         audio.current_sid = "no".to_string();
 
         let t0 = Instant::now();
-        apply_tick_to_inner(&mut state, &audio, None, false, "2026-12-03", 8, t0, 1_000);
+        apply_tick_to_inner(&mut state, &audio, None, false, "2026-12-03", 8, t0, 1_000, None);
         apply_tick_to_inner(
             &mut state,
             &audio,
@@ -1214,7 +1276,7 @@ mod tests {
             "2026-12-03",
             8,
             t0 + Duration::from_secs(2),
-            1_002,
+            1_002, None
         );
         assert!((state.store.total_listen_sec - 2.0).abs() < 1e-6);
         assert!((state.store.total_watch_sec).abs() < 1e-9);
@@ -1259,7 +1321,7 @@ mod tests {
         let mut state = sample_state_container();
         let t0 = Instant::now();
         let snap1 = sample_playback_state(r"D:\Anime\Ep01.mkv", false, 10.0, 100.0);
-        apply_tick_to_inner(&mut state, &snap1, None, false, "2026-12-03", 20, t0, 1_000);
+        apply_tick_to_inner(&mut state, &snap1, None, false, "2026-12-03", 20, t0, 1_000, None);
         state.session.audio_lang = "JPN".to_string();
         state.session.sub_lang = "RUS".to_string();
 
@@ -1272,7 +1334,7 @@ mod tests {
             "2026-12-03",
             20,
             t0 + Duration::from_secs(2),
-            1_002,
+            1_002, None
         );
         assert_eq!(state.store.by_audio_language.get("JPN"), Some(&2.0));
         assert_eq!(state.store.by_subtitle_language.get("RUS"), Some(&2.0));
@@ -1287,9 +1349,26 @@ mod tests {
             "2026-12-03",
             20,
             t0 + Duration::from_secs(4),
-            1_004,
+            1_004, None
         );
         assert_eq!(state.store.by_audio_language.get("JPN"), Some(&4.0));
         assert_eq!(state.store.by_subtitle_language.get("RUS"), Some(&2.0));
+    }
+
+    #[test]
+    fn url_paths_ignore_query_strings_for_title_and_container() {
+        let (title, container) = extract_title_and_container(
+            "https://example.com/media/file.mkv?sign=abc&expire=1767",
+            Some("Test Movie"),
+        );
+        assert_eq!(title, "Test Movie");
+        assert_eq!(container, "MKV");
+
+        let (fallback, container) = extract_title_and_container(
+            "https://rr1---sn.googlevideo.com/videoplayback?expire=1767&id=o-A123.B456",
+            None,
+        );
+        assert_eq!(fallback, "videoplayback");
+        assert_eq!(container, "URL");
     }
 }

@@ -1010,7 +1010,7 @@ fn get_ytdlp_diagnostics(root: &Path) -> (bool, String, String) {
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
         if let Ok(output) = crate::upscale::hardware::run_command_with_timeout(
             cmd,
-            std::time::Duration::from_secs(3),
+            std::time::Duration::from_secs(12),
         ) {
             if output.status.success() {
                 let text = String::from_utf8_lossy(&output.stdout);
