@@ -198,21 +198,41 @@ function App() {
     // New URL: drop the previous title so the poll below can set it again
     // (also makes the recent-file title refresh when the same link is replayed).
     setMediaTitleOverride("");
-    // URL playback: yt-dlp fills media-title asynchronously, poll until resolved.
+    // URL playback: yt-dlp fills the real title asynchronously.
+    // mpv may briefly report the URL (or a fragment like "?p=102") as media-title;
+    // such values must never be cached as the name, so keep polling until the
+    // value really looks like a title.
     let cancelled = false;
     let attempts = 0;
+    const placeholder = cleanMediaName(p);
+    const isRealTitle = (value: string) => {
+      const t = (value || "").trim();
+      if (t.length < 2) return false;
+      // 任何 URI（http://、edl://、ytdl://…）都不是片名
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return false;
+      if (/^[?#/]/.test(t)) return false;
+      if (t === p || t === placeholder) return false;
+      return true;
+    };
     const poll = async () => {
-      while (!cancelled && attempts < 60) {
+      while (!cancelled && attempts < 180) {
         attempts++;
         try {
-          const t = await invoke<string>("mpv_get_property_string", { name: "media-title" });
+          const direct = await invoke<string>("mpv_get_property_string", { name: "media-title" });
+          let title = isRealTitle(direct) ? direct.trim() : "";
+          if (!title) {
+            // ytdl_hook also stores the resolved name in the playlist entry.
+            const fromPlaylist = await invoke<string>("mpv_get_property_string", { name: "playlist/0/title" });
+            if (isRealTitle(fromPlaylist)) title = fromPlaylist.trim();
+          }
           if (cancelled) return;
-          if (t && t !== p) {
-            setMediaTitleOverride(cleanMediaName(t));
+          if (title) {
+            setMediaTitleOverride(title);
             return;
           }
         } catch (_) {}
-        await new Promise((r) => setTimeout(r, 500));
+        // yt-dlp 一报告片名就立刻换上：前 4 秒每 100ms 问一次，之后降到 400ms。
+        await new Promise((r) => setTimeout(r, attempts <= 40 ? 100 : 400));
       }
     };
     poll();
@@ -221,8 +241,10 @@ function App() {
 
   // Titlebar and media-info panel share cleanMediaName so both always match.
   const fileNameFromPath = mediaInfo?.path ? cleanMediaName(mediaInfo.path) : "";
+  // 跟 mpv 一致的规则，没有第三种情况：有片名就用片名，没片名就显示链接。
+  // mpv 的 media-title 也是这样回退的，绝不会空着；BV 号和 "?p=102" 都不会再出现。
   const mediaTitle = isUrlPlayback
-    ? mediaTitleOverride || fileNameFromPath
+    ? mediaTitleOverride || (mediaInfo?.path || "")
     : fileNameFromPath;
 
   // Online playback: replace the temporary BV id with the real yt-dlp title.

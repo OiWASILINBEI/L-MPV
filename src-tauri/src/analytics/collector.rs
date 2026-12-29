@@ -153,14 +153,38 @@ fn drop_garbage_url_entries(store: &mut AnalyticsStore) -> bool {
     store.by_container_sec.retain(|key, _| !is_garbage_container_key(key));
     store.media_items.retain(|key, _| !is_garbage_media_key(key));
     let mut title_fixed = false;
-    for item in store.media_items.values_mut() {
+    let mut unrecoverable: Vec<String> = Vec::new();
+    for (key, item) in store.media_items.iter_mut() {
         if is_network_url(&item.title) {
             item.title = display_media_title(&item.title);
             title_fixed = true;
+        } else if is_garbage_title(&item.title) {
+            // Older builds cached URL fragments such as "?p=102" as names.
+            let source = key.strip_prefix("url:").unwrap_or(key.as_str());
+            if is_network_url(source) {
+                item.title = display_media_title(source);
+            } else {
+                unrecoverable.push(key.clone());
+            }
+            title_fixed = true;
         }
+    }
+    for key in unrecoverable {
+        store.media_items.remove(&key);
     }
     title_fixed
         || before != store.by_container.len() + store.by_container_sec.len() + store.media_items.len()
+}
+
+/// Titles that are URL fragments instead of real media names (`?p=102`, `#t=3`).
+fn is_garbage_title(value: &str) -> bool {
+    let t = value.trim();
+    t.is_empty()
+        || is_network_url(t)
+        || t.contains("://")
+        || t.starts_with('?')
+        || t.starts_with('#')
+        || t.starts_with('/')
 }
 
 fn is_garbage_container_key(key: &str) -> bool {
@@ -287,7 +311,15 @@ fn extract_title_and_container(path: &str, title_hint: Option<&str>) -> (String,
         let p = Path::new(base);
         let title = title_hint
             .map(str::trim)
-            .filter(|s| !s.is_empty() && !is_network_url(s))
+            .filter(|s| {
+                // mpv may briefly report a URL fragment such as "?p=102" as the
+                // media title; never store that as a name.
+                !s.is_empty()
+                    && !is_network_url(s)
+                    && !s.starts_with('?')
+                    && !s.starts_with('#')
+                    && !s.starts_with('/')
+            })
             .map(|s| s.to_string())
             .or_else(|| {
                 p.file_name()
@@ -745,7 +777,7 @@ fn record_file_open(
     let (title, container) = extract_title_and_container(trimmed_path, title_hint);
     let key = if is_network_url(trimmed_path) {
         // Signed stream URLs change on every play, so group online items by title.
-        match title_hint.map(str::trim).filter(|t| !t.is_empty()) {
+        match title_hint.map(str::trim).filter(|t| !is_garbage_title(t)) {
             Some(hint) => format!("url:{}", hint.to_ascii_lowercase()),
             None => format!("url:{}", strip_url_query(trimmed_path).trim().to_ascii_lowercase()),
         }
@@ -839,7 +871,7 @@ fn apply_tick_to_inner(
     }
 
     // Late-resolved online titles: refresh the stored title once yt-dlp reports it.
-    if let Some(hint) = title_hint {
+    if let Some(hint) = title_hint.filter(|h| !is_garbage_title(h)) {
         if state.session.current_key.starts_with("url:") {
             let key = state.session.current_key.clone();
             if let Some(item) = state.store.media_items.get_mut(&key) {
@@ -989,7 +1021,7 @@ fn probe_url_title(mpv: &MpvManager, path: &str) -> Option<String> {
     if should_query {
         if let Ok(raw) = mpv.get_property_string("media-title") {
             let title = raw.trim().to_string();
-            if !title.is_empty() && !is_network_url(&title) {
+            if !is_garbage_title(&title) {
                 *guard = Some(UrlTitleProbe {
                     path: path.to_string(),
                     first_seen,

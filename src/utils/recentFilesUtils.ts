@@ -51,10 +51,12 @@ export function getRecentFiles(): RecentFile[] {
             // Keep resolved titles (yt-dlp name). Only fall back to the path when
             // the stored value is missing or is still a raw URL from older builds.
             const stored = typeof item.title === "string" ? item.title.trim() : "";
-            const title =
-              stored && !/^https?:\/\//i.test(stored)
-                ? stored
-                : extractFileNameFromPath(item.path);
+            // Drop raw URLs and leftovers such as "?p=102" stored by older builds.
+            const usable =
+              stored.length > 0 &&
+              !/^[a-z][a-z0-9+.-]*:\/\//i.test(stored) &&
+              !/^[?#/]/.test(stored);
+            const title = usable ? stored : extractFileNameFromPath(item.path);
             return { ...item, title };
           });
       }
@@ -81,7 +83,11 @@ export function addRecentFile(fullPath: string): void {
   }
   try {
     const current = getRecentFiles();
-    const title = extractFileNameFromPath(fullPath);
+    // Re-opening an entry must not wipe the name yt-dlp already resolved.
+    const existing = current.find(
+      (item) => item.path.toLowerCase() === fullPath.toLowerCase()
+    );
+    const title = existing?.title || extractFileNameFromPath(fullPath);
     const filtered = current.filter(
       (item) => item.path.toLowerCase() !== fullPath.toLowerCase()
     );
@@ -108,7 +114,9 @@ export function addRecentFile(fullPath: string): void {
  */
 export function updateRecentFileTitle(fullPath: string, title: string): void {
   const clean = (title || "").trim();
-  if (!fullPath || !clean || /^https?:\/\//i.test(clean)) return;
+  if (!fullPath || !clean) return;
+  // Never persist links (http://, edl://…) or fragments like "?p=102".
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(clean) || /^[?#/]/.test(clean)) return;
   try {
     const current = getRecentFiles();
     let changed = false;
