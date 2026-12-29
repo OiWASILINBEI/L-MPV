@@ -47,11 +47,16 @@ export function getRecentFiles(): RecentFile[] {
         return parsed
           .filter((item) => item && typeof item.path === "string" && item.path.trim().length > 0)
           .slice(0, MAX_RECENT_FILES)
-          .map((item) => ({
-            ...item,
-            // Older entries stored the raw URL as the title; normalize on read.
-            title: extractFileNameFromPath(item.path),
-          }));
+          .map((item) => {
+            // Keep resolved titles (yt-dlp name). Only fall back to the path when
+            // the stored value is missing or is still a raw URL from older builds.
+            const stored = typeof item.title === "string" ? item.title.trim() : "";
+            const title =
+              stored && !/^https?:\/\//i.test(stored)
+                ? stored
+                : extractFileNameFromPath(item.path);
+            return { ...item, title };
+          });
       }
     }
   } catch (e) {

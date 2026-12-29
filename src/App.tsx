@@ -195,6 +195,9 @@ function App() {
       setMediaTitleOverride("");
       return;
     }
+    // New URL: drop the previous title so the poll below can set it again
+    // (also makes the recent-file title refresh when the same link is replayed).
+    setMediaTitleOverride("");
     // URL playback: yt-dlp fills media-title asynchronously, poll until resolved.
     let cancelled = false;
     let attempts = 0;
