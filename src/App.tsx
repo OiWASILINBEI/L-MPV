@@ -174,6 +174,13 @@ function App() {
   });
   
   const isPlaybackReady = hasMedia && Boolean(mediaInfo?.video_ready || mediaInfo?.video_track === false);
+  /**
+   * 视频画面由 mpv 画在窗口最底层，窗口本身是透明的：画面还没出来时界面会直接看穿到桌面。
+   * 本地文件约 1 秒、链接要等 yt-dlp 解析 3-4 秒，这段时间必须铺一层不透明底色
+   * （等于 mpv 加载时的黑屏）。播放确实跑起来 1 秒后无论如何都掀开，避免挡住画面。
+   */
+  const videoSurfacePending =
+    hasMedia && !isPlaybackReady && (mediaInfo?.position || 0) < 1;
   useSettingsModulePreload(isPlaybackReady, settingsStyle, hasMedia);
   useMediaInfoModulePreload(isPlaybackReady);
   usePlayerOverlayPreload(isPlaybackReady, hasMedia);
@@ -1406,7 +1413,7 @@ function App() {
 
       <div
         className={`video-area ${
-          !hasMedia || (isUrlPlayback && !isPlaybackReady) ? "video-area--empty" : ""
+          !hasMedia || videoSurfacePending ? "video-area--empty" : ""
         }`}
         data-tauri-drag-region={undefined}
         onClick={handleVideoClick}
