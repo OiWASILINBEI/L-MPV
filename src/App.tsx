@@ -176,11 +176,12 @@ function App() {
   const isPlaybackReady = hasMedia && Boolean(mediaInfo?.video_ready || mediaInfo?.video_track === false);
   /**
    * 视频画面由 mpv 画在窗口最底层，窗口本身是透明的：画面还没出来时界面会直接看穿到桌面。
-   * 本地文件约 1 秒、链接要等 yt-dlp 解析 3-4 秒，这段时间必须铺一层不透明底色
-   * （等于 mpv 加载时的黑屏）。播放确实跑起来 1 秒后无论如何都掀开，避免挡住画面。
+   * 判据必须是「真的开始出帧了」（mpv 的 estimated-frame-number > 0）：
+   * 链接播放时 video_ready 会在 yt-dlp 解析阶段提前变 true，但那时屏幕还是空的，
+   * 所以只靠 video_ready 会在开播前的一两秒又透出桌面。纯音频没有视频轨，不铺底色。
    */
   const videoSurfacePending =
-    hasMedia && !isPlaybackReady && (mediaInfo?.position || 0) < 1;
+    hasMedia && mediaInfo?.video_track !== false && (mediaInfo?.frame || 0) <= 0;
   useSettingsModulePreload(isPlaybackReady, settingsStyle, hasMedia);
   useMediaInfoModulePreload(isPlaybackReady);
   usePlayerOverlayPreload(isPlaybackReady, hasMedia);
