@@ -1405,7 +1405,9 @@ function App() {
       />
 
       <div
-        className={`video-area ${!hasMedia ? "video-area--empty" : ""}`}
+        className={`video-area ${
+          !hasMedia || (isUrlPlayback && !isPlaybackReady) ? "video-area--empty" : ""
+        }`}
         data-tauri-drag-region={undefined}
         onClick={handleVideoClick}
         onContextMenu={handleVideoContextMenu}
