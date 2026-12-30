@@ -43,6 +43,7 @@ import {
   updateCanvasMetrics,
   renderWaveformToCanvas,
 } from "./waveformDrawer";
+import { isStaticImageMedia } from "./staticMedia";
 import {
   WAVEFORM_STORAGE_KEY,
   isWaveformEnabled,
@@ -175,14 +176,19 @@ export const WaveformActivityStrip: React.FC<WaveformActivityStripProps> = React
     exactDuration > 0 ? Math.max(0.1, Math.round(exactDuration * 10) / 10) : 0;
   const timelineDuration = exactDuration > 0 ? exactDuration : (heatmapResponse?.duration_sec || 0);
 
-  // Reset hover state when heatmap is toggled off on the fly or unmounted
+  // Still pictures opened in the player have no timeline duration:
+  // hide the strip entirely and never start background analysis for them.
+  const isStaticImage = isStaticImageMedia(mediaInfo, stableDurationHint);
+
+  // Reset hover state when heatmap is toggled off on the fly, static media
+  // is shown, or the component unmounts
   useEffect(() => {
-    if (!heatmapConfig.enabled && isSelfHovered) {
+    if ((!heatmapConfig.enabled || isStaticImage) && isSelfHovered) {
       setHoverRatio(null);
       setIsSelfHovered(false);
       onHoverChangeRef.current?.(false);
     }
-  }, [heatmapConfig.enabled, isSelfHovered]);
+  }, [heatmapConfig.enabled, isStaticImage, isSelfHovered]);
 
   useEffect(() => {
     return () => {
@@ -226,7 +232,7 @@ export const WaveformActivityStrip: React.FC<WaveformActivityStripProps> = React
 
   // 2. Managed data profile loading guarded against late responses and cancellation races
   useEffect(() => {
-    if (!mediaPath || !heatmapConfig.enabled || isRemoteStream) {
+    if (!mediaPath || !heatmapConfig.enabled || isRemoteStream || isStaticImage) {
       setHeatmapResponse(null);
       setSamples(null);
       setLoadingStatus("idle");
@@ -310,6 +316,8 @@ export const WaveformActivityStrip: React.FC<WaveformActivityStripProps> = React
     activeAudioTrackIdx,
     externalTrackPath,
     stableDurationHint,
+    isStaticImage,
+    isRemoteStream,
     retryCount,
   ]);
 
@@ -569,7 +577,7 @@ export const WaveformActivityStrip: React.FC<WaveformActivityStripProps> = React
   useLayoutEffect(() => {
     window.dispatchEvent(new Event("l-mpv-timeline-layout-changed"));
     return () => { window.dispatchEvent(new Event("l-mpv-timeline-layout-changed")); };
-  }, [heatmapConfig.enabled, isVisible, isAboveTimeline, isAboveVisualizer]);
+  }, [heatmapConfig.enabled, isStaticImage, isVisible, isAboveTimeline, isAboveVisualizer]);
 
   const badgeVisible = Boolean(hoverMetrics && hoverRatio !== null);
   useLayoutEffect(() => {
@@ -580,7 +588,7 @@ export const WaveformActivityStrip: React.FC<WaveformActivityStripProps> = React
     };
   }, [badgeVisible, hoverRatio]);
 
-  if (!heatmapConfig.enabled) {
+  if (!heatmapConfig.enabled || isStaticImage) {
     return null;
   }
 

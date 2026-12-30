@@ -49,46 +49,46 @@ export interface GlassHudProps {
 function renderHudIconByType(icon: HudIconType): React.ReactNode {
   switch (icon) {
     case "error":
-      return <AlertCircle size={18} className="glass-hud__icon glass-hud__icon--error" />;
+      return <AlertCircle size={22} className="glass-hud__icon glass-hud__icon--error" />;
     case "audio":
-      return <Volume2 size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Volume2 size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "subtitles":
-      return <Subtitles size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Subtitles size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "speed":
-      return <SpeedIcon size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <SpeedIcon size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "screenshot":
-      return <Camera size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Camera size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "frame":
-      return <Film size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Film size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "rotate":
-      return <RotateCw size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <RotateCw size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "zoom":
-      return <Maximize size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Maximize size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "repeat":
-      return <Repeat size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Repeat size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "visualizer":
-      return <Activity size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Activity size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "ambient":
-      return <Sun size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Sun size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "language":
-      return <Languages size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Languages size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "sparkles":
-      return <Sparkles size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Sparkles size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "shuffle":
-      return <Shuffle size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Shuffle size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "pin":
-      return <Pin size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Pin size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "clock":
-      return <Clock size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Clock size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "heatmap":
-      return <Flame size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Flame size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "settings":
-      return <SlidersHorizontal size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <SlidersHorizontal size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "play":
-      return <Play size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+      return <Play size={22} className="glass-hud__icon glass-hud__icon--accent" />;
     case "info":
     default:
-      return <Info size={18} className="glass-hud__icon" />;
+      return <Info size={22} className="glass-hud__icon" />;
   }
 }
 
@@ -111,7 +111,7 @@ function getHudIcon(
   const has = (...words: string[]) => words.some((w) => lower.includes(w));
 
   if (has("按钮「")) {
-    return <SlidersHorizontal size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <SlidersHorizontal size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (
     has(
@@ -129,7 +129,7 @@ function getHudIcon(
       "不可用"
     )
   ) {
-    return <AlertCircle size={18} className="glass-hud__icon glass-hud__icon--error" />;
+    return renderHudIconByType("error");
   }
   if (
     has(
@@ -146,7 +146,7 @@ function getHudIcon(
       "声音"
     )
   ) {
-    return <Volume2 size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("audio");
   }
   if (
     has(
@@ -157,7 +157,7 @@ function getHudIcon(
       "字幕"
     )
   ) {
-    return <Subtitles size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("subtitles");
   }
   if (
     has(
@@ -169,16 +169,16 @@ function getHudIcon(
     ) ||
     /^\d+(\.\d+)?x$/.test(lower.trim())
   ) {
-    return <SpeedIcon size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("speed");
   }
   if (/^播放$/.test(text.trim())) {
-    return <Play size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <Play size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (/^暂停$/.test(text.trim())) {
-    return <Pause size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <Pause size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (has("随机播放", "shuffle")) {
-    return <Shuffle size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <Shuffle size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (
     has(
@@ -189,7 +189,7 @@ function getHudIcon(
       "帧"
     )
   ) {
-    return <Camera size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("screenshot");
   }
   if (
     has(
@@ -201,7 +201,7 @@ function getHudIcon(
     ) ||
     /^\d+\s*\/\s*\d+$/.test(lower.trim())
   ) {
-    return <Film size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("frame");
   }
   if (
     has(
@@ -212,7 +212,7 @@ function getHudIcon(
       "旋转"
     )
   ) {
-    return <RotateCw size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("rotate");
   }
   if (
     has(
@@ -223,7 +223,7 @@ function getHudIcon(
       "缩放"
     )
   ) {
-    return <Maximize size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("zoom");
   }
   if (
     has(
@@ -235,7 +235,7 @@ function getHudIcon(
       "重复"
     )
   ) {
-    return <Repeat size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("repeat");
   }
   if (
     has(
@@ -245,10 +245,10 @@ function getHudIcon(
       "可视化"
     )
   ) {
-    return <Activity size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("visualizer");
   }
   if (has("热力图", "heatmap")) {
-    return <Flame size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <Flame size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (
     has(
@@ -259,7 +259,7 @@ function getHudIcon(
       "模糊"
     )
   ) {
-    return <Sun size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("ambient");
   }
   if (
     has(
@@ -269,10 +269,10 @@ function getHudIcon(
       "语言"
     )
   ) {
-    return <Languages size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("language");
   }
   if (has("控制栏样式")) {
-    return <Layout size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return <Layout size={22} className="glass-hud__icon glass-hud__icon--accent" />;
   }
   if (
     has(
@@ -291,15 +291,15 @@ function getHudIcon(
       "主题"
     )
   ) {
-    return <Sparkles size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("sparkles");
   }
   if (has("置顶", "always on top", "pin")) {
-    return <Pin size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("pin");
   }
   if (has("时间：", "格式：", "time:", "format:")) {
-    return <Clock size={18} className="glass-hud__icon glass-hud__icon--accent" />;
+    return renderHudIconByType("clock");
   }
-  return <Info size={18} className="glass-hud__icon" />;
+  return renderHudIconByType("info");
 }
 
 /**

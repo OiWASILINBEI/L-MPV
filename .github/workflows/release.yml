@@ -120,7 +120,7 @@ jobs:
             (Get-Content src-tauri/Cargo.toml) -replace '^version = ".*?"', "version = `"$ver`"" | Set-Content src-tauri/Cargo.toml
           }
 
-      - name: 编译并发布 Tauri 版本
+      - name: 编译并创建草稿发布
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -128,7 +128,7 @@ jobs:
           tagName: ${{ steps.meta.outputs.tag }}
           releaseName: 'L-MPV ${{ steps.meta.outputs.label }}'
           releaseBody: ''
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
 
       - name: 覆盖安装包（同一标签重发时替换旧文件）
@@ -167,17 +167,22 @@ jobs:
 
       - name: 发布便携版压缩包和选定组件
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INCLUDE_FFMPEG: ${{ github.event.inputs.include_ffmpeg }}
+          INCLUDE_MEDIAINFO: ${{ github.event.inputs.include_mediainfo }}
+          INCLUDE_LIBMPV: ${{ github.event.inputs.include_libmpv }}
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          Write-Host "正在准备完整的便携版发行包..."
+          Write-Host "正在为草稿发布 $tag 准备完整的便携版发行包..."
           New-Item -ItemType Directory -Force -Path "Portable-L-MPV/models/onnx" | Out-Null
           New-Item -ItemType Directory -Force -Path "Portable-L-MPV/inference" | Out-Null
           New-Item -ItemType Directory -Force -Path "Portable-L-MPV/config/presets" | Out-Null
           New-Item -ItemType Directory -Force -Path "Portable-L-MPV/screenshots" | Out-Null
           New-Item -ItemType Directory -Force -Path "Portable-L-MPV/fonts" | Out-Null
+          New-Item -ItemType Directory -Force -Path "Portable-L-MPV/licenses" | Out-Null
           Copy-Item "src/assets/fonts/*" -Destination "Portable-L-MPV/fonts/" -Force
           Copy-Item "LICENSE" -Destination "Portable-L-MPV/LICENSE" -Force
-          New-Item -ItemType Directory -Force -Path "Portable-L-MPV/licenses" | Out-Null
           Copy-Item "licenses/*" -Destination "Portable-L-MPV/licenses/" -Force
 
           Copy-Item "src-tauri/target/release/l-mpv.exe" -Destination "Portable-L-MPV/l-mpv.exe" -Force
@@ -202,14 +207,22 @@ jobs:
           Write-Host "Lua 插件打包完成。"
 
           # 根据勾选项确定需要单独上传的组件
-          $includeFfmpeg = ("${{ github.event.inputs.include_ffmpeg }}" -eq "true")
-          $includeMediainfo = ("${{ github.event.inputs.include_mediainfo }}" -eq "true")
-          $includeLibmpv = ("${{ github.event.inputs.include_libmpv }}" -eq "true")
+          $includeFfmpeg = ($env:INCLUDE_FFMPEG -eq "true")
+          $includeMediainfo = ($env:INCLUDE_MEDIAINFO -eq "true")
+          $includeLibmpv = ($env:INCLUDE_LIBMPV -eq "true")
 
-          # 校验编译出的 l-mpv.exe 内含当前 libmpv-2.dll 的 BLAKE3 哈希
+          # 一次性编译 gen_checksums，并校验 l-mpv.exe 内含当前 libmpv-2.dll 的 BLAKE3 哈希
           Push-Location src-tauri
-          $libmpvJson = & cargo run --release -q --example gen_checksums -- "../Portable-L-MPV/libmpv-2.dll" | Out-String | ConvertFrom-Json
-          Pop-Location
+          try {
+            & cargo build --release -q --example gen_checksums
+            if ($LASTEXITCODE -ne 0) { throw "编译 gen_checksums 失败" }
+            $genChecksums = (Resolve-Path "target/release/examples/gen_checksums.exe").Path
+            $libmpvOut = & $genChecksums "../Portable-L-MPV/libmpv-2.dll"
+            if ($LASTEXITCODE -ne 0) { throw "计算 libmpv-2.dll 的 BLAKE3 哈希失败" }
+            $libmpvJson = $libmpvOut | Out-String | ConvertFrom-Json
+          } finally {
+            Pop-Location
+          }
           $expectedMpvHash = $libmpvJson.files."libmpv-2.dll"
           $exeAscii = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes("Portable-L-MPV/l-mpv.exe"))
           if (-not $exeAscii.Contains($expectedMpvHash)) {
@@ -226,10 +239,8 @@ jobs:
           Write-Host "选定用于增量更新的文件: $($publishAssets -join ', ')"
 
           Write-Host "正在生成完整性清单 checksums.json..."
-          Push-Location src-tauri
-          $argsList = @("run", "--release", "-q", "--example", "gen_checksums", "--", "-o", "../checksums.json") + ($publishAssets | ForEach-Object { "../$_" })
-          & cargo $argsList
-          Pop-Location
+          & $genChecksums -o "checksums.json" @publishAssets
+          if ($LASTEXITCODE -ne 0) { throw "生成 checksums.json 失败" }
 
           Copy-Item "checksums.json" -Destination "Portable-L-MPV/checksums.json" -Force
 
@@ -237,14 +248,27 @@ jobs:
           Write-Host "正在创建压缩包 $portableZip ..."
           Compress-Archive -Path "Portable-L-MPV/*" -DestinationPath $portableZip -Force
 
-          Write-Host "正在上传产物到发布页 $tag ..."
-          gh release upload $tag $portableZip --clobber
-          gh release upload $tag "checksums.json#checksums.json" --clobber
-
+          $uploadArgs = @(
+            "release", "upload", $tag,
+            $portableZip,
+            "checksums.json#checksums.json"
+          )
           foreach ($assetPath in $publishAssets) {
             $fileName = Split-Path -Leaf $assetPath
-            Write-Host "正在上传 $fileName 到发布页..."
-            gh release upload $tag "${assetPath}#${fileName}" --clobber
+            $uploadArgs += "${assetPath}#${fileName}"
           }
+          $uploadArgs += "--clobber"
+
+          Write-Host "正在上传便携版和组件到草稿发布 $tag ..."
+          & gh @uploadArgs
+          if ($LASTEXITCODE -ne 0) { throw "上传产物到草稿发布 $tag 失败" }
+
+      - name: 正式公开草稿发布
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          Write-Host "正在公开草稿发布 $tag ..."
+          gh release edit $tag --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw "公开草稿发布 $tag 失败" }

@@ -10,6 +10,7 @@ import type { Locale, TranslationDict } from "./types";
 import { ru } from "./locales/ru";
 import { en } from "./locales/en";
 import { zh } from "./locales/zh";
+import { dispatchSettingsChanged } from "../theme/events";
 
 /** Реестр всех доступных словарей. */
 const locales: Record<Locale, TranslationDict> = { ru, en, zh };
@@ -38,7 +39,7 @@ export function getSavedLocale(): Locale | undefined {
 export function saveLocale(locale: Locale): void {
   try {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-    window.dispatchEvent(new Event("l-mpv-settings-changed"));
+    dispatchSettingsChanged();
   } catch {
     // localStorage недоступен
   }

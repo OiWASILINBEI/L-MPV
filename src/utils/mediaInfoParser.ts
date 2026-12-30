@@ -438,10 +438,18 @@ export interface ParseMediaInfoOptions {
 /** Парсинг и структурирование строк отчёта MediaInfo */
 export function parseMediaInfoLines(
   rawText: string,
-  lang: MediaInfoLang = "en",
+  langOrRussian: MediaInfoLang | boolean = "en",
   options?: ParseMediaInfoOptions
 ): ParsedMediaInfoReport {
   if (!rawText) return { rawText: "", cleanText: "", lines: [], sections: [] };
+
+  // Обратная совместимость со старым API: true = русский, false = английский.
+  const lang: MediaInfoLang =
+    typeof langOrRussian === "boolean"
+      ? langOrRussian
+        ? "ru"
+        : "en"
+      : langOrRussian;
 
   const hiddenKeySet = options?.hiddenKeys?.length
     ? new Set(options.hiddenKeys.map((k) => k.trim().toLowerCase()))

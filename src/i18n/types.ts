@@ -216,6 +216,8 @@ export interface TranslationDict {
       saveTracksToDirDesc: string;
       timelinePreviewTitle: string;
       timelinePreviewDesc: string;
+      lockWindowAspectTitle: string;
+      lockWindowAspectDesc: string;
 
       // Язык
       languageSection: string;
@@ -282,6 +284,20 @@ export interface TranslationDict {
       videoAudioDesc: string;
       tileFrameTitle: string;
       tileFrameDesc: string;
+      tileColorHdrTitle: string;
+      tileColorHdrDesc: string;
+      hdrOutputModeTitle: string;
+      hdrOutputAuto: string;
+      hdrOutputHdr: string;
+      hdrOutputSdr: string;
+      resetHdrOutputMode: string;
+      hdrDisplayDetectedOn: string;
+      hdrDisplayDetectedOff: string;
+      hdrDisplayDetectedSdr: string;
+      dvSafeModeTitle: string;
+      dvSafeModeDesc: string;
+      resetDvSafeMode: string;
+      HDR_OUTPUT_MODE_TIPS: Record<string, string>;
       tileAudioTitle: string;
       tileAudioDesc: string;
       tileHdrTitle: string;
@@ -499,9 +515,35 @@ export interface TranslationDict {
       timeFormat: string;
       resetElapsedTotal: string;
       animationsSection: string;
+      animationsMasterTitle: string;
       animationsOn: string;
       animationsOff: string;
       resetAnimations: string;
+      tabAnimationTitle: string;
+      tabAnimationOff: string;
+      tabAnimationSlide: string;
+      tabAnimationGooey: string;
+      tabAnimationRubber: string;
+      resetTabAnimation: string;
+      surfaceAnimationTitle: string;
+      surfaceAnimationOff: string;
+      surfaceAnimationSlide: string;
+      surfaceAnimationFade: string;
+      resetSurfaceAnimation: string;
+      individualAnimationsTitle: string;
+      resetIndividualAnimations: string;
+      animationToggles: {
+        hoverRail: string;
+        iconMorph: string;
+        rollingDigits: string;
+        liquidProgress: string;
+        dataCharts: string;
+        volumeRibbon: string;
+        seekRuler: string;
+        timelinePulse: string;
+        screenshotFlight: string;
+        hudToast: string;
+      };
       appIcon: {
         sectionTitle: string;
         paletteLabel: string;

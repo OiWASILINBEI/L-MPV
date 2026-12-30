@@ -12,8 +12,6 @@ import {
   Suspense,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { emit, listen } from "@tauri-apps/api/event";
-import { PhysicalSize } from "@tauri-apps/api/dpi";
 import { usePlayerState } from "./contexts/PlayerStateContext";
 import { useOsd } from "./hooks/useOsd";
 import { useAutoUpscale } from "./hooks/useAutoUpscale";
@@ -28,7 +26,7 @@ import { FileDragPreview } from "./components/player/FileDragPreview";
 import { PlayerControls } from "./components/player/PlayerControls";
 import { formatSpeedValue } from "./components/player/controls/SpeedPopover";
 import { cleanMediaName } from "./utils/mediaNameUtils";
-import { addRecentFile, updateRecentFileTitle } from "./utils/recentFilesUtils";
+import { updateRecentFileTitle } from "./utils/recentFilesUtils";
 import { LiquidGlassSync } from "./theme/liquidGlass/LiquidGlassSync";
 import { getPlayerTheme, subscribePlayerTheme } from "./theme/liquidGlass/preferences";
 import {
@@ -441,202 +439,6 @@ function App() {
     };
   }, [hasMedia, mediaInfo?.path, subtitlesAvoidUi, isControlsVisible, isFullscreen]);
 
-  const isStandaloneModeRef = useRef(false);
-
-
-  useEffect(() => {
-    invoke<boolean>("is_standalone_mode")
-      .then((isStandalone) => {
-        isStandaloneModeRef.current = isStandalone;
-      })
-      .catch(console.error);
-
-    type OpenFileCliPayload = {
-      path: string;
-      options?: Record<string, unknown> | null;
-    };
-    const unlistenFile = listen<string | OpenFileCliPayload>('open-file-cli', (event) => {
-      const payload = typeof event.payload === 'string'
-        ? { path: event.payload, options: null }
-        : { path: event.payload?.path || "", options: event.payload?.options ?? null };
-      if (!payload.path) return;
-      invoke("open_file", { path: payload.path, options: payload.options }).catch((err) => {
-        console.error("Ошибка открытия файла из CLI:", err);
-        const dict = getDict(getEffectiveLocale());
-        triggerOsd(dict.osd.openFileErr, 3200, true);
-      });
-    });
-
-    const unlistenMediaInfo = listen<string>('open-mediainfo-cli', (event) => {
-      invoke("open_mediainfo_window", { path: event.payload || null }).catch(console.error);
-    });
-
-    const unlistenOpen = listen("mediainfo-window-opened", () => setIsMediaInfoOpen(true));
-    const unlistenClose = listen("mediainfo-window-closed", () => setIsMediaInfoOpen(false));
-
-    return () => {
-      unlistenFile.then(f => f());
-      unlistenMediaInfo.then(f => f());
-      unlistenOpen.then(f => f());
-      unlistenClose.then(f => f());
-    };
-  }, []);
-
-  // Синхронизация пути воспроизводимого файла с открытым независимым окном MediaInfo и сохранение в недавние
-  useEffect(() => {
-    if (mediaInfo?.path) {
-      emit("load-mediainfo-path", mediaInfo.path).catch(() => {});
-      addRecentFile(mediaInfo.path);
-    }
-  }, [mediaInfo?.path]);
-
-  const isWindowRevealedRef = useRef(false);
-  const startupRetryRef = useRef<number | null>(null);
-  const startupRetryActiveRef = useRef(true);
-  useEffect(() => {
-    startupRetryActiveRef.current = true;
-    return () => {
-      startupRetryActiveRef.current = false;
-      if (startupRetryRef.current !== null) window.clearTimeout(startupRetryRef.current);
-    };
-  }, []);
-
-  const revealWindow = useCallback(async () => {
-    if (!isWindowRevealedRef.current && !isStandaloneModeRef.current) {
-      try {
-        await getCurrentWindow().show();
-        isWindowRevealedRef.current = true;
-        void invoke("sync_window_app_icon").catch(() => {});
-        window.dispatchEvent(new Event("l-mpv-window-revealed"));
-      } catch { return; }
-    }
-    if (isWindowRevealedRef.current && hasMediaRef.current && !isStandaloneModeRef.current) {
-      // Let React's transparent video surface commit before releasing initial audio.
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      try {
-        if (await invoke<boolean>("complete_startup_playback")) {
-          if (startupRetryRef.current !== null) window.clearTimeout(startupRetryRef.current);
-          startupRetryRef.current = null;
-          window.dispatchEvent(new Event("l-mpv-force-poll"));
-        } else if (startupRetryRef.current === null && startupRetryActiveRef.current) {
-          // Track auto-selection may finish without changing video dimensions.
-          startupRetryRef.current = window.setTimeout(() => {
-            startupRetryRef.current = null;
-            void revealWindow();
-          }, 100);
-        }
-      } catch (error) { console.error("Startup playback completion failed:", error); }
-    }
-  }, []);
-
-  // ─── Автоматическая подгонка окна под размер и пропорции видео ───
-  const resizeWindowForVideo = useCallback(async (w: number, h: number) => {
-    try {
-      const appWindow = getCurrentWindow();
-      if (w> 0 && h> 0) {
-        const [isFs, isMax, scaleFactor] = await Promise.all([
-          appWindow.isFullscreen(),
-          appWindow.isMaximized(),
-          appWindow.scaleFactor(),
-        ]);
-        if (!isFs && !isMax) {
-          const videoAspect = w / h;
-
-          // Ограничиваем сверху (чтобы окно не вылезало за экран и не было огромным)
-          const MAX_COMFORTABLE_WIDTH = 1280;
-          const MAX_COMFORTABLE_HEIGHT = 720;
-
-          const maxWidth = Math.min(window.screen.availWidth * 0.85, MAX_COMFORTABLE_WIDTH);
-          const maxHeight = Math.min(window.screen.availHeight * 0.85, MAX_COMFORTABLE_HEIGHT);
-
-          let targetWidth = w / scaleFactor;
-          let targetHeight = h / scaleFactor;
-
-          // Вписываем натуральный размер видео в допустимую область с сохранением пропорций
-          const fitRatio = Math.min(1, maxWidth / targetWidth, maxHeight / targetHeight);
-          targetWidth *= fitRatio;
-          targetHeight *= fitRatio;
-
-          // Ограничиваем снизу для сохранения читаемости UI, но только если окно
-          // после этого всё ещё помещается в экран (иначе верх/низ уходят за края).
-          const MIN_WIDTH = 560;
-          const MIN_HEIGHT = 180;
-
-          if (targetWidth < MIN_WIDTH) {
-            const minWidthHeight = MIN_WIDTH / videoAspect;
-            if (minWidthHeight <= maxHeight) {
-              targetWidth = MIN_WIDTH;
-              targetHeight = minWidthHeight;
-            }
-          }
-          if (targetHeight < MIN_HEIGHT) {
-            const minHeightWidth = MIN_HEIGHT * videoAspect;
-            if (minHeightWidth <= maxWidth) {
-              targetHeight = MIN_HEIGHT;
-              targetWidth = minHeightWidth;
-            }
-          }
-          
-          // Четные физические размеры исключают субпиксельные 1px полосы рассинхронизации DirectX swapchain
-          let physWidth = Math.round(targetWidth * scaleFactor);
-          if (physWidth % 2 !== 0) physWidth += 1;
-          let physHeight = Math.round(physWidth / videoAspect);
-          if (physHeight % 2 !== 0) physHeight += 1;
-          
-          await appWindow.setSize(new PhysicalSize(physWidth, physHeight));
-          await appWindow.center();
-        }
-      }
-
-      await revealWindow();
-      return true;
-    } catch (e) {
-      console.error("Ошибка при изменении размера окна:", e);
-      await revealWindow();
-    }
-    return false;
-  }, [revealWindow]);
-
-  // Хранилище параметров последнего спозиционированного видеофайла
-  const lastSizedVideoRef = useRef<{
-    path: string;
-    width: number;
-    height: number;
-  } | null>(null);
-
-  useEffect(() => {
-    if (mediaInfo?.path && mediaInfo.width> 0 && mediaInfo.height> 0) {
-      const prev = lastSizedVideoRef.current;
-      const isNewFile = !prev || prev.path !== mediaInfo.path;
-      const prevAspect = prev && prev.height> 0 ? prev.width / prev.height : 0;
-      const curAspect = mediaInfo.width / mediaInfo.height;
-      const isAspectChanged = Math.abs(prevAspect - curAspect)> 0.01;
-
-      if (isNewFile || isAspectChanged) {
-        lastSizedVideoRef.current = {
-          path: mediaInfo.path,
-          width: mediaInfo.width,
-          height: mediaInfo.height,
-        };
-        void resizeWindowForVideo(mediaInfo.width, mediaInfo.height);
-      } else {
-        // Окно уже спозиционировано под текущее видео — сохраняем выбор пользователя и гарантируем видимость
-        revealWindow();
-      }
-    } else if (mediaInfo?.path && mediaInfo.video_track === false) {
-      // Аудиофайл или файл без видеоряда: список дорожек уже известен и видео в нём точно нет.
-      revealWindow();
-    }
-  }, [
-    mediaInfo?.path,
-    mediaInfo?.width,
-    mediaInfo?.height,
-    mediaInfo?.video_track,
-    mediaInfo?.video_ready,
-    resizeWindowForVideo,
-    revealWindow,
-  ]);
-
   useAutoUpscale(mediaInfo?.path);
   useUpscaleRuntimeMonitor();
 
@@ -827,8 +629,8 @@ function App() {
         break;
       case "copyFrame":
         try {
-          await invoke("copy_frame_to_clipboard");
-          triggerScreenshotEffect("copy");
+          const dataUrl = await invoke<string>("copy_frame_to_clipboard");
+          triggerScreenshotEffect("copy", dataUrl ? { dataUrl } : null);
           triggerOsd(dict.osd.frameCopied, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
@@ -836,8 +638,8 @@ function App() {
         break;
       case "copyFrameWithSubs":
         try {
-          await invoke("copy_frame_to_clipboard_with_subtitles");
-          triggerScreenshotEffect("copy");
+          const dataUrl = await invoke<string>("copy_frame_to_clipboard_with_subtitles");
+          triggerScreenshotEffect("copy", dataUrl ? { dataUrl } : null);
           triggerOsd(dict.osd.frameCopied, 2000, false, "screenshot");
         } catch (err) {
           console.error(err);
@@ -845,8 +647,8 @@ function App() {
         break;
       case "screenshot":
         try {
-          await invoke("take_screenshot");
-          triggerScreenshotEffect("save");
+          const relPath = await invoke<string>("take_screenshot");
+          triggerScreenshotEffect("save", relPath ? { relPath } : null);
           emitScreenshotSaved();
           triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
         } catch (err) {
@@ -870,8 +672,8 @@ function App() {
         break;
       case "screenshotWithSubs":
         try {
-          await invoke("take_screenshot_with_subtitles");
-          triggerScreenshotEffect("save");
+          const relPath = await invoke<string>("take_screenshot_with_subtitles");
+          triggerScreenshotEffect("save", relPath ? { relPath } : null);
           emitScreenshotSaved();
           triggerOsd(dict.osd.frameSaved, 2000, false, "screenshot");
         } catch (err) {

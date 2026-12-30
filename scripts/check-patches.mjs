@@ -113,6 +113,13 @@ const playlistCmd = readFile("src-tauri/src/commands/playlist.rs");
 requirePattern("src-tauri/src/commands/playlist.rs", playlistCmd, /filename\.contains\(":\/\/"\)/, "播放列表在线条目标题使用 mpv 解析结果");
 requirePattern("src-tauri/src/commands/playlist.rs", playlistCmd, /playlist\/\{\}\/title/, "播放列表读取 mpv 标题");
 
+// 11) v2.8.7：窗口显示 / 自适应 / CLI 监听统一由 useStartupReveal 负责，
+//     App.tsx 里不得再内联一份（否则两套 resize 互相覆盖，竖屏越界问题会回来）
+const startupHook = readFile("src/hooks/useStartupReveal.ts");
+forbidPattern("src/App.tsx", appTsx, /const revealWindow = useCallback/, "重复内联的窗口显示逻辑（应只在 useStartupReveal 里）");
+forbidPattern("src/App.tsx", appTsx, /const resizeWindowForVideo = useCallback/, "重复内联的窗口自适应逻辑（应只在 useStartupReveal 里）");
+requirePattern("src/hooks/useStartupReveal.ts", startupHook, /options: payload\.options/, "外部调用参数转发（open-file-cli → open_file 的 options）");
+
 if (failures.length > 0) {
   console.error("❌ 编译前自检未通过：上游改动动到了汉化版的挂点，请先修复再编译。");
   for (const item of failures) {
